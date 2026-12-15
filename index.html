@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/iconos/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/iconos/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1D8A86">
+<title>Multiempresa</title>
+<style>
+/* Entrada a Multiempresa: usuario + verificación en dos pasos; luego carga el programa con los datos de Supabase */
+:root{--v:#0E8C8C;--vo:#0A6B6B;--t:#16302F;--g:#55656A;--r:#B42318;--f:#F3F8F8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--f);font:16px/1.5 Arial,Helvetica,sans-serif;color:var(--t)}
+.c{width:min(420px,92vw);background:#fff;border:1px solid #D5E5E5;border-radius:14px;padding:28px 24px;box-shadow:0 8px 30px rgba(14,140,140,.10)}
+h1{margin:0 0 4px;font-size:28px;color:var(--v)}
+h2{margin:0 0 14px;font-size:18px}
+p{margin:0 0 14px;color:var(--g)}
+label{display:block;font-weight:bold;margin:12px 0 4px}
+input{width:100%;font:16px Arial;padding:12px;border:1px solid #B9CFCF;border-radius:8px}
+input:focus{outline:3px solid #9ED9D9;border-color:var(--v)}
+button{width:100%;margin-top:18px;min-height:46px;font:bold 16px Arial;color:#fff;background:var(--v);border:0;border-radius:8px;cursor:pointer}
+button:hover{background:var(--vo)}button:disabled{opacity:.6;cursor:wait}
+.sec{background:#fff;color:var(--v);border:1px solid var(--v)}
+.err{color:var(--r);font-weight:bold;margin-top:12px;min-height:1em}
+.qr{display:block;margin:6px auto 10px;width:200px;height:200px}
+code{font:14px monospace;word-break:break-all;background:var(--f);padding:2px 4px;border-radius:4px}
+.pie{margin-top:16px;font-size:13px;color:var(--g);text-align:center}
+.oculto{display:none}
+</style>
+</head>
+<body>
+<main class="c" id="caja">
+  <h1>Multiempresa</h1>
+  <p id="msg">Cargando…</p>
+</main>
+<script src="lib/supabase-2.119.2.js"></script>
+<script src="lib/fflate.js"></script>
+<script>
+{
+const SB_URL = 'https://gmcmaecassdwitszjnlv.supabase.co';
+const SB_KEY = 'sb_publishable_4ksosCO_7LzrTachbZDKeQ_OtygN4Yf';   /* clave pública: la protección la ponen el usuario, la verificación en dos pasos y las reglas de la base de datos */
+const sb = supabase.createClient(SB_URL, SB_KEY, {auth:{persistSession:true, autoRefreshToken:true}});
+window.__sb = sb;
+
+/* huecos del programa → parte guardada en Supabase */
+const BASE = {
+  '/*DATOS*/null':'base_datos', '/*PRES*/null':'base_pres', '/*CONTA*/null':'base_conta_as', '/*CONTA_GV*/null':'base_conta_gv',
+  '/*CONTA_GG*/null':'base_conta_gg', '/*IMP*/null':'base_imp', '/*SEMILLAS*/null':'base_semillas', '/*ART*/null':'base_art',
+  '/*PLANTPRES*/':'base_plantpres', '/*ESTPRES*/null':'base_estpres', '/*LOGOPRES*/':'base_logopres', '/*PIEPRES*/':'base_piepres',
+  '/*PRECIOS*/null':'base_precios', '/*PLANTIPOS*/null':'base_plantipos', '/*HIST*/null':'base_hist', '/*DOCSPROV*/null':'base_docsprov',
+  '/*LOGO_AS*/':'base_logo_as', '/*LOGO_GV*/':'base_logo_gv', '/*CONF*/{}':'base_conf'
+};
+const CLAVES = [...new Set(Object.values(BASE))];
+
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function pantalla(html){ $('caja').innerHTML = '<h1>Multiempresa</h1>' + html; }
+function error(t){ const e=$('err'); if (e) e.textContent = t; }
+function traducir(e){ const m = String(e && (e.message||e)).toLowerCase();
+  if (m.includes('invalid login')) return 'Correo o contraseña incorrectos.';
+  if (m.includes('invalid totp') || m.includes('invalid code') || m.includes('expired')) return 'Código incorrecto o caducado. Mira el número actual de la app del móvil.';
+  if (m.includes('rate') || m.includes('too many')) return 'Demasiados intentos. Espera unos minutos.';
+  if (m.includes('fetch') || m.includes('network')) return 'Sin conexión con el servidor. Revisa internet.';
+  return 'No se ha podido: ' + (e && (e.message||e)); }
+let UID = null;
+
+/* 1 · Correo y contraseña */
+function entrar(){
+  pantalla(`<p>Entra con tu usuario del programa.</p>
+    <form id="f"><label for="em">Correo</label><input id="em" type="email" autocomplete="username" required>
+    <label for="pw">Contraseña</label><input id="pw" type="password" autocomplete="current-password" required>
+    <button id="b">Entrar</button><div class="err" id="err"></div></form>
+    <div class="pie">Solo tú tienes usuario. No se pueden crear cuentas nuevas.</div>`);
+  $('em').focus();
+  $('f').onsubmit = async ev => { ev.preventDefault(); $('b').disabled = true; error('');
+    const {error:e} = await sb.auth.signInWithPassword({email:$('em').value.trim(), password:$('pw').value});
+    if (e){ error(traducir(e)); $('b').disabled = false; return; }
+    dosPasos(); };
+}
+
+/* 2 · Verificación en dos pasos (obligatoria) */
+async function dosPasos(){
+  const {data:aal} = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (aal && aal.currentLevel === 'aal2') return abrir();
+  const {data:fs, error:e} = await sb.auth.mfa.listFactors(); if (e) return pantalla(`<p class="err">${esc(traducir(e))}</p>`);
+  const buenos = (fs.totp||[]).filter(f => f.status === 'verified');
+  if (buenos.length) return pedirCodigo(buenos[0].id);
+  for (const f of (fs.all||[]).filter(f => f.status !== 'verified')) await sb.auth.mfa.unenroll({factorId:f.id});
+  const {data:alta, error:e2} = await sb.auth.mfa.enroll({factorType:'totp', friendlyName:'Movil ' + new Date().toISOString().slice(0,10)});
+  if (e2) return pantalla(`<p class="err">${esc(traducir(e2))}</p>`);
+  pantalla(`<h2>Activa la verificación en dos pasos</h2>
+    <p>Abre en el móvil tu app de verificación (Google o Microsoft Authenticator), pulsa <b>+ › Escanear código QR</b> y apunta aquí:</p>
+    <img class="qr" alt="Código QR" src="${esc(alta.totp.qr_code)}">
+    <p style="font-size:13px">Si no puedes escanear, escribe en la app esta clave: <code>${esc(alta.totp.secret)}</code></p>
+    <form id="f"><label for="cd">Número de 6 cifras de la app (línea «Multiempresa»)</label>
+    <input id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+    <button id="b">Activar y entrar</button><div class="err" id="err"></div></form>`);
+  $('cd').focus();
+  $('f').onsubmit = async ev => { ev.preventDefault(); $('b').disabled = true; error('');
+    const {error:e3} = await sb.auth.mfa.challengeAndVerify({factorId:alta.id, code:$('cd').value.trim()});
+    if (e3){ error(traducir(e3)); $('b').disabled = false; return; }
+    abrir(); };
+}
+function pedirCodigo(factorId){
+  pantalla(`<h2>Verificación en dos pasos</h2><p>Escribe el número de 6 cifras de la app del móvil (línea «Multiempresa»).</p>
+    <form id="f"><input id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required aria-label="Código de 6 cifras">
+    <button id="b">Entrar</button><div class="err" id="err"></div></form>
+    <button class="sec" id="salir">Salir</button>`);
+  $('cd').focus(); $('salir').onclick = async () => { await sb.auth.signOut(); entrar(); };
+  $('f').onsubmit = async ev => { ev.preventDefault(); $('b').disabled = true; error('');
+    const {error:e} = await sb.auth.mfa.challengeAndVerify({factorId, code:$('cd').value.trim()});
+    if (e){ error(traducir(e)); $('b').disabled = false; return; }
+    abrir(); };
+}
+
+/* 3 · Datos base (contabilidades, histórico, plantillas…): se suben una sola vez */
+async function leerBase(){
+  const {data, error:e} = await sb.from('documentos').select('clave,contenido').in('clave', CLAVES);
+  if (e) throw e;
+  const B = {}; (data||[]).forEach(r => B[r.clave] = r.contenido); return B;
+}
+function subirBase(faltan){
+  pantalla(`<h2>Primera vez: carga tus datos base</h2>
+    <p>Elige el archivo <b>Multiempresa base web 09-12-2026.zip</b>. Está en tu PC, en<br><code>APP MULTIEMPRESA PRUEBA\\COPIAS DATOS PRIVADOS</code>.</p>
+    <p style="font-size:13px">Se guarda en tu base de datos privada, solo para tu usuario. Faltan ${faltan} partes.</p>
+    <input id="zip" type="file" accept=".zip" aria-label="Archivo zip de datos base">
+    <div class="err" id="err"></div><p id="prog"></p>`);
+  $('zip').onchange = async () => { const f = $('zip').files[0]; if (!f) return; error('');
+    try { const Z = fflate.unzipSync(new Uint8Array(await f.arrayBuffer())), dec = new TextDecoder(); let n = 0;
+      const partes = Object.keys(Z).filter(k => CLAVES.includes(k.replace(/\.txt$/,'')));
+      if (partes.length < CLAVES.length) return error('Ese archivo no es el de datos base de Multiempresa (le faltan partes).');
+      for (const k of partes){ const clave = k.replace(/\.txt$/,'');
+        $('prog').textContent = `Guardando ${++n} de ${partes.length}…`;
+        const {error:e} = await sb.from('documentos').upsert({owner:UID, clave, contenido:dec.decode(Z[k]), ts:Date.now()});
+        if (e) throw e; }
+      abrir();
+    } catch(e){ error(traducir(e)); } };
+}
+
+/* 4 · Abrir el programa: los datos van del servidor a tu navegador, nunca a GitHub ni a Cloudflare */
+async function abrir(){
+  pantalla('<p>Cargando tus datos…</p>');
+  try {
+    const {data:{user}} = await sb.auth.getUser(); UID = user.id;
+    const B = await leerBase(); const faltan = CLAVES.filter(k => B[k] == null);
+    if (faltan.length) return subirBase(faltan.length);
+    let html = await (await fetch('app.html', {cache:'no-cache'})).text();
+    for (const [hueco, clave] of Object.entries(BASE)) html = html.split(hueco).join(B[clave]);
+    instalarNube();
+    document.open(); document.write(html); document.close();
+  } catch(e){ pantalla(`<p class="err">${esc(traducir(e))}</p><button id="r">Reintentar</button>`); $('r').onclick = abrir; }
+}
+
+/* El programa guarda "en su nube" con window.claude.use('db'): aquí esa nube es tu Supabase, con tu usuario */
+function instalarNube(){
+  const db = { collection(){ return {
+    async get(){ const {data, error} = await sb.from('documentos').select('clave,contenido,ts').or('clave.eq.meta,clave.like.emp*');
+      if (error) throw error; return {docs:(data||[]).map(r => ({id:r.clave, data:() => ({j:r.contenido, ts:Number(r.ts)})}))}; },
+    doc(clave){ return { async set(v){ const {error} = await sb.from('documentos').upsert({owner:UID, clave, contenido:v.j, ts:v.ts||Date.now()}); if (error) throw error; } }; }
+  }; } };
+  window.claude = { use: async n => n === 'db' ? db : n === 'user' ? {id: async () => UID} : null };
+  /* Documentos de proveedores: almacén privado "proveedores" + fichas en docs_proveedor (solo tu usuario, con dos pasos) */
+  window.docsNube = { uid: UID,
+    async subir(ruta, archivo, tipo){ const {error} = await sb.storage.from('proveedores').upload(ruta, archivo, {upsert:false, contentType:tipo});
+      if (error && !/exist|duplicate/i.test(error.message||'')) throw error; },
+    async ficha(f){ const {error} = await sb.from('docs_proveedor').upsert(f, {onConflict:'owner,archivo', ignoreDuplicates:true}); if (error) throw error; },
+    async lista(){ let out=[], d=0; for(;;){ const {data, error} = await sb.from('docs_proveedor').select('*').order('id').range(d, d+999);
+      if (error) throw error; out = out.concat(data||[]); if (!data || data.length < 1000) return out; d += 1000; } },
+    async obra(id, obra){ const {error} = await sb.from('docs_proveedor').update({obra}).eq('id', id); if (error) throw error; },
+    async url(ruta){ const {data, error} = await sb.storage.from('proveedores').createSignedUrl(ruta, 600); if (error) throw error; return data.signedUrl; } };
+  window.salirMultiempresa = async () => { await sb.auth.signOut(); location.reload(); };
+}
+
+(async () => { const {data:{session}} = await sb.auth.getSession(); if (session) dosPasos(); else entrar(); })();
+}
+</script>
+</body>
+</html>
