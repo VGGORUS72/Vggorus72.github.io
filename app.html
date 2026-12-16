@@ -768,7 +768,8 @@ function aceptarYa(){ const p=presD().find(x=>x.id===$('#ac_v').value); const f=
   o.costesPrev=[]; let tit='';
   p.items.forEach(it=>{ if (it.t==='T'){ tit=it.txt; return; } (it.costes||[]).forEach(c=>o.costesPrev.push({tipo:c.tipo, prov:c.prov, con:(tit||String(it.desc).slice(0,50))+(Number(it.cant)!==1?` (${it.cant} × ${eur(c.imp)})`:''), imp:r2(c.imp*(Number(it.cant)||0)), obs:c.obs||''})); });
   o.costeAnt=o.costeAnt||{coste:t.cos,formula:null}; o.presAcept={n:p.n,v:p.v};
-  guardar(); cerrar(); PZ.id=p.id; vista.toast=`Aceptada la V${p.v}: control de obra y costes de la obra actualizados.`; pintar(); }
+  if (vincObligatoria()) o.vincPend=f||isoD(new Date());
+  guardar(); cerrar(); PZ.id=p.id; vista.toast=`Aceptada la V${p.v}: control de obra y costes de la obra actualizados.`; pintar(); if (o.vincPend) modalVinculo(o.id); }
 function rechazarPres(){ const p=pz(); if (!confirm('¿Marcar esta versión como rechazada por el cliente?')) return; p.estado='rechazada'; guardar(); pintar(); }
 function borrarBorrador(id){ const x=presD().find(p=>p.id===id); if (!x||x.estado!=='borrador') return; if (!confirm(`¿Borrar el borrador ${x.n} V${x.v}${x.act?' · '+x.act:''}? No se puede deshacer.`)) return; D().presu=presD().filter(p=>p!==x); guardar(); pintar(); }
 function borrarPres(){ const p=pz(); if (p.estado!=='borrador') return alert('Solo se borran borradores.'); if (!confirm('¿Borrar este borrador?')) return; D().presu=presD().filter(x=>x!==p); guardar(); ir('presupuestos'); }
@@ -1326,14 +1327,43 @@ const okDoc = o => o.docOK || ((D().docOKHist||{})[o.id]);
 function marcaOK(o,v){ const propia=(D().obras||[]).includes(o)||(D().historico||[]).includes(o);
   if (propia){ if (v) o.docOK=v; else delete o.docOK; } else { const M=D().docOKHist=D().docOKHist||{}; if (v) M[o.id]=v; else delete M[o.id]; } }
 function docOK(id,si){ marcaOK(obraPorId(id), si?isoD(new Date()):null); guardar(); cerrar(); pintar(); verDocsDe(id); }
-function verDocsDe(id){ if ((D().obras||[]).some(x=>x.id===id) && vista.emp==='AS') return verCostes(id); verDocsObra(id); }
+function verDocsDe(id){ if (window._vinc===id) return modalVinculo(id); if ((D().obras||[]).some(x=>x.id===id) && vista.emp==='AS') return verCostes(id); verDocsObra(id); }
 function verDocsObra(id){ const o=obraPorId(id); if (!o) return;
   modal(`<h2 style="margin-top:0">Documentación · ${esc(o.anio||'')} ${esc(o.cliente||'')} · ${esc(o.direccion||'')} · ${esc(o.descripcion||'')}</h2>
     <div class="cpk">${[['Importe cliente',eur(o.presup)],['Coste',eur(o.coste)],['Facturado',eur(facturado(o))]].map(k=>`<div><span>${k[0]}</span><b>${k[1]} €</b></div>`).join('')}</div>
     ${bloqueDocsObra(o)}<div class="barra" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+/* ===== 16/12/2026 (requisito 1 del 15/12): al APROBAR un pedido, pantalla obligatoria para vincular nuestro presupuesto
+   aprobado y el presupuesto de cada proveedor. No se cierra (ni pulsando fuera ni con Esc) hasta que esté todo; si falta subir
+   algún documento se puede salir, y la obra queda en rojo como "pendiente de vincular" en el control de obra. ===== */
+const vincObligatoria = () => String(vista.emp||'').startsWith('AS');
+function vincEstado(o){ const pc=presClienteDe(o), N=docsObra(o).filter(esNuestro);
+  const nuestro = pc.app.some(p=>p.estado==='aceptada') || pc.ant.length>0 || N.some(d=>d.tipo==='presupuesto');
+  const P=provsObra(o); const provOK = P.length>0 && P.every(r=>r.okPres) && P.some(r=>r.pres.length>0);
+  return {nuestro, P, provOK, ok:nuestro&&provOK, pc, N}; }
+function avisoVinculo(){ const L=(D().obras||[]).filter(o=>o.vincPend); if (!L.length) return '';
+  return `<div class="aviso" style="background:#FDECEA;color:#C0392B"><b>Pedidos aprobados sin vincular sus presupuestos (${L.length}):</b> ${L.map(o=>`<a href="#" style="color:#C0392B;font-weight:bold" onclick="modalVinculo('${o.id}');return false">${esc(o.nPresup||'')} ${esc(o.cliente||'')} · ${esc(o.descripcion||'')}</a>`).join(' · ')}</div>`; }
+function modalVinculo(id){ const o=obraPorId(id); if (!o) return; window._vinc=id; cerrar();
+  if (!window.docsNube){ window._vinc=null; return modal(`<h2 style="margin-top:0">Pedido aprobado</h2><div class="aviso">Para vincular los presupuestos hay que estar en la web propia, con tu sesión. La obra queda pendiente en rojo.</div><div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+  if (DP.docs==null){ if (!DP.cargando) dpCargar().then(()=>{ if (window._vinc===id) modalVinculo(id); }); return modal(`<h2 style="margin-top:0">Pedido aprobado</h2><p>Cargando documentos…</p>`); }
+  const e=vincEstado(o), mk=b=>b?'<b style="color:#1E7B34">✓ hecho</b>':'<b style="color:#C00000">falta</b>';
+  const filas=e.P.map(r=>`<tr><td><b>${esc(r.nom)}</b>${r.lineas.length?`<div class="muted" style="font-size:9pt">Previsto ${eur(sumA(r.lineas,c=>c.imp))} €</div>`:''}</td><td>${mk(r.okPres&&(r.pres.length>0||!r.lineas.some(c=>c.tipo==='pres')))}${r.pres.map(d=>lineaDoc(d,id)).join('')}</td>
+    <td><button class="btn" style="min-height:26px;padding:0 8px" onclick="elegirDocObra('${id}',${esc(JSON.stringify(r.k))},${esc(JSON.stringify(r.nom))})">+ Asociar su presupuesto</button></td></tr>`).join('');
+  modal(`<h2 style="margin-top:0">✅ Pedido aprobado: vincula los presupuestos</h2><div class="muted">${esc(obraEtiq(o))}</div>
+    <div class="aviso" style="margin:8px 0">Obligatorio antes de seguir: <b>1)</b> nuestro presupuesto aprobado y <b>2)</b> el presupuesto de cada proveedor de esta obra.</div>
+    <h3 style="margin:10px 0 4px">1 · Nuestro presupuesto aprobado ${mk(e.nuestro)}</h3>
+    ${e.pc.app.map(p=>`<div>Nº ${esc(p.n)} V${p.v} · ${esc(EST_P[p.estado]?EST_P[p.estado][0]:p.estado)}</div>`).join('')}${e.pc.ant.map(z=>`<div>Nº ${esc(z.x.n)} V${z.x.v} <span class="muted">(de tus Excel)</span></div>`).join('')}${e.N.filter(d=>d.tipo==='presupuesto').map(d=>lineaDoc(d,id)).join('')}
+    <button class="btn" style="margin-top:4px" onclick="elegirDocObra('${id}','','',${esc(JSON.stringify(String(o.nPresup||'')))})">+ Asociar nuestro presupuesto (PDF)</button>
+    <h3 style="margin:14px 0 4px">2 · Presupuestos de los proveedores ${mk(e.provOK)}</h3>
+    <div class="tabla"><table><thead><tr><th>Proveedor</th><th>Su presupuesto</th><th></th></tr></thead><tbody>${filas||'<tr><td colspan="3" class="muted">Todavía no hay ningún proveedor en esta obra. Asocia el presupuesto de cada proveedor con el botón de abajo.</td></tr>'}</tbody></table></div>
+    <button class="btn" style="margin-top:6px" onclick="elegirDocObra('${id}','','','')">+ Asociar presupuesto de otro proveedor</button>
+    <div class="barra" style="margin-top:14px;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+      ${e.ok?`<button class="btn p" onclick="vincTerminar('${id}')">✓ Terminar: todo vinculado</button>`
+        :`<span class="muted" style="flex:1 1 200px">No se puede terminar hasta que no falte nada.</span><button class="btn" onclick="vincSalir('${id}')">Salir para subir documentos (queda pendiente en rojo)</button>`}</div>`); }
+function vincTerminar(id){ const o=obraPorId(id); window._vinc=null; delete o.vincPend; o.vincOK=isoD(new Date()); guardar(); cerrar(); vista.toast='Pedido vinculado: nuestro presupuesto y los de los proveedores.'; pintar(); }
+function vincSalir(id){ const o=obraPorId(id); window._vinc=null; o.vincPend=o.vincPend||isoD(new Date()); guardar(); cerrar(); vista.toast='La obra queda pendiente de vincular (aviso en rojo en el control de obra).'; pintar(); }
 /* buscar documentos del almacén para asociarlos a la obra: los del mismo proveedor y año cercano primero */
-function elegirDocObra(id,k,nom){ const o=obraPorId(id); const y=+(o.anio||anioObra(o)||2026); const ya=new Set(docsObra(o).map(d=>d.id));
-  window._edo={id,k,q:nom?'':(o.cliente||'')}; const pinta=()=>{ const q=normT(window._edo.q);
+function elegirDocObra(id,k,nom,q0){ const o=obraPorId(id); const y=+(o.anio||anioObra(o)||2026); const ya=new Set(docsObra(o).map(d=>d.id));
+  window._edo={id,k,q:q0!=null?q0:(nom?'':(o.cliente||''))}; const pinta=()=>{ const q=normT(window._edo.q);
     const L=(DP.docs||[]).filter(d=>!ya.has(d.id)&&(!k||provClave(d.proveedor)===k)&&(!q||normT([d.proveedor,d.origen,d.anio,d.obra].join(' ')).includes(q))&&!DP_OCULTO.includes((d.gremios||[])[0]))
       .sort((a,b)=>Math.abs((a.anio||0)-y)-Math.abs((b.anio||0)-y)||(b.anio||0)-(a.anio||0)).slice(0,150);
     document.getElementById('edoL').innerHTML=L.map(d=>`<tr><td>${d.anio||''}</td><td>${esc(d.proveedor)}</td><td>${{presupuesto:'Presupuesto',factura:'Factura'}[d.tipo]||esc(d.tipo)}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${d.obra?`<div class="muted" style="font-size:9pt">ya en: ${esc(d.obra)}</div>`:''}</td><td style="white-space:nowrap">${botonVer(d)} <button class="btn p" style="min-height:26px;padding:0 8px" onclick="ponDocObra('${id}',${d.id})">Asociar</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">No hay documentos con esta búsqueda.</td></tr>'; };
@@ -2774,7 +2804,7 @@ function pInicio(){
       ${C('presup',parcial(o)?`<span style="color:#C00000;font-weight:700" title="Facturado ${eur(facturado(o))} de ${eur(o.presup)} € · faltan ${eur(o.presup-facturado(o))} €">${e0(o.presup)}</span>`:e0(o.presup),'n b1 im')}${C('coste',o.docOK?`<span title="Coste revisado y cerrado: presupuesto y factura de cada proveedor asociados (${fecha(o.docOK)})">${e0(o.cierreCostes?o.cierreCostes.real:o.coste)}</span>`:o.cierreCostes?`<span style="${o.cierreCostes.real>o.cierreCostes.prev+0.01?'color:#C00000;font-weight:700':''}" title="Coste real al cerrar (previsto ${eur(o.cierreCostes.prev)} €)">${e0(o.cierreCostes.real)}</span>`:e0(o.coste),'n im',o.docOK?'background:#C6EFCE;color:#006100;font-weight:700':'')}${C('marg',margTxt(m,o),'n pc')}${C('bnef',(o.presup||o.coste)?e0((o.presup||0)-(o.coste||0)):'','n b2 im')}</tr>`; }).join('');
   const sel = (v,t) => `<option value="${v}" ${f.est===v?'selected':''}>${t}</option>`;
   return `<main>${barraEmpresas()}
-    <div class="barra"><h1>${esc(nomPanel())} · ${esc(S.empresas[vista.emp].razon)}</h1><button class="btn p" onclick="editarObra()">+ Nueva obra</button></div>${avisoCert()}${avisoImpuestos()}${avisoCierreClientes()}${avisoCostes()}${NP?`<div class="aviso" style="cursor:pointer" onclick="ir('pendientes')">Tienes <b>${NP}</b> asiento${NP===1?'':'s'} preparado${NP===1?'':'s'} en <b>Pendientes de contabilizar</b> (facturas, Norma 43…). Pulsa aquí para revisarlos.</div>`:''}
+    <div class="barra"><h1>${esc(nomPanel())} · ${esc(S.empresas[vista.emp].razon)}</h1><button class="btn p" onclick="editarObra()">+ Nueva obra</button></div>${avisoVinculo()}${avisoCert()}${avisoImpuestos()}${avisoCierreClientes()}${avisoCostes()}${NP?`<div class="aviso" style="cursor:pointer" onclick="ir('pendientes')">Tienes <b>${NP}</b> asiento${NP===1?'':'s'} preparado${NP===1?'':'s'} en <b>Pendientes de contabilizar</b> (facturas, Norma 43…). Pulsa aquí para revisarlos.</div>`:''}
     <div class="kpis">
       <div class="card kpi"><div class="t">Facturado (control de obra)</div><div class="v">${eur(fact)} €</div></div>
       <div class="card kpi"><div class="t">Aprobado</div><div class="v">${eur(pres)} €</div></div>
@@ -2823,7 +2853,7 @@ function campoF(lbl, k, val){ const v=String(val||''), es=esF(v), g=v==='—';
   return `<label class="f">${lbl}<span style="display:flex;gap:6px;align-items:center"><input id="f_${k}" type="date" value="${es?v.slice(0,10):''}" data-orig="${!es&&!g?esc(v):''}" onchange="const b=this.nextElementSibling; if(this.value) b.classList.remove('on')" style="flex:1">
     <button type="button" class="btn guion${g?' on':''}" title="No aplica: cuenta como hecho" onclick="this.classList.toggle('on'); if(this.classList.contains('on')) this.previousElementSibling.value=''">—</button></span>${!es&&!g&&v?`<span class="muted">Ahora pone «${esc(v)}»</span>`:''}</label>`; }
 function valF(k){ const el=$('#f_'+k); if (!el) return null; if (el.value) return el.value; const b=el.nextElementSibling; if (b&&b.classList.contains('on')) return '—'; return el.dataset.orig||null; }
-function modal(html){ const m=document.createElement('div'); m.className='modal'; m.id='modal'; m.innerHTML=`<div class="card">${html}</div>`; m.onclick=e=>{ if(e.target===m) cerrar(); }; document.body.appendChild(m); }
+function modal(html){ const m=document.createElement('div'); m.className='modal'; m.id='modal'; m.innerHTML=`<div class="card">${html}</div>`; m.onclick=e=>{ if(e.target===m && !window._vinc) cerrar(); }; document.body.appendChild(m); }
 const COLS=[['cod','Cod'],['cliente','Cliente'],['direccion','Dirección'],['nPresup','Nº presupuesto'],['pedido','Pedido'],['descripcion','Descripción'],['entr','Entrada'],['visita','Visita'],['presu','Presupuesto enviado'],['acepta','Aceptación'],['inicio','Inicio'],['final','Final'],['vto','Vencimiento'],['fra','Nº factura'],['presup','Importe'],['coste','Coste'],['marg','%'],['bnef','Beneficio']];
 /* concepto en naranja: lo que ya venía en naranja de tu Excel y, a partir de ahora, todo lo de iluminación (pantallas LED, luminarias…) */
 const NARANJA_LUZ='#FAC090';
@@ -2956,9 +2986,11 @@ function guardarObra(id){
   hitos.filter(k=>k!=='vto').forEach(k=>datos[k]=valF(k));
   datos.vto = datos.vtoFra || (fr.length?null:(antes?antes.vto:null)); delete datos.vtoFra;
   if (datos.fra && !datos.final && !confirm('Esta obra no tiene fecha final. Solo se factura lo terminado o la parte ejecutada (factura parcial). ¿Guardar igualmente?')) return;
-  if (id) Object.assign(D().obras.find(x=>x.id===id), datos);
-  else D().obras.unshift(Object.assign({id:'n'+Date.now()}, datos));
-  guardar(); cerrar(); pintar();
+  const nuevaAcep = vincObligatoria() && esF(datos.acepta) && !(antes && esF(antes.acepta));
+  let ob; if (id) ob=Object.assign(D().obras.find(x=>x.id===id), datos);
+  else { ob=Object.assign({id:'n'+Date.now()}, datos); D().obras.unshift(ob); }
+  if (nuevaAcep) ob.vincPend=datos.acepta;
+  guardar(); cerrar(); pintar(); if (nuevaAcep) modalVinculo(ob.id);
 }
 function borrarObra(id){ if(!confirm('¿Borrar esta obra de la PRUEBA? Tu Excel original no se toca.')) return; S.datos[vista.emp].obras = D().obras.filter(x=>x.id!==id); guardar(); cerrar(); pintar(); }
 
@@ -3244,7 +3276,7 @@ function pintarYa(){
   if (vista.toast){ const t=document.createElement('div'); t.className='toast'; t.textContent=vista.toast; document.body.appendChild(t); vista.toast=''; setTimeout(()=>t.remove(),6000); }
   if (p==='inicio' && vista.filtro.q) { const q=$('#q'); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); } }
 }
-document.addEventListener('keydown', e=>{ if(e.key==='Escape') cerrar(); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !window._vinc) cerrar(); });
 vista.emp = S.ultimaEmpresa || 'AS';
 restaurarVista();  /* vuelve a la pantalla en la que estabas */
 if (vista.pant && vista.pant!=='inicio'){ pintar(); setTimeout(()=>window.scrollTo(0,vista._y||0),50); } else ir('inicio');
