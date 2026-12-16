@@ -1361,11 +1361,14 @@ function modalVinculo(id){ const o=obraPorId(id); if (!o) return; window._vinc=i
         :`<span class="muted" style="flex:1 1 200px">No se puede terminar hasta que no falte nada.</span><button class="btn" onclick="vincSalir('${id}')">Salir para subir documentos (queda pendiente en rojo)</button>`}</div>`); }
 function vincTerminar(id){ const o=obraPorId(id); window._vinc=null; delete o.vincPend; o.vincOK=isoD(new Date()); guardar(); cerrar(); vista.toast='Pedido vinculado: nuestro presupuesto y los de los proveedores.'; pintar(); }
 function vincSalir(id){ const o=obraPorId(id); window._vinc=null; o.vincPend=o.vincPend||isoD(new Date()); guardar(); cerrar(); vista.toast='La obra queda pendiente de vincular (aviso en rojo en el control de obra).'; pintar(); }
+/* 16/12/2026 (orden del usuario): al asociar, los más recientes arriba: año, fecha del documento, número del documento y lo último subido */
+const dpNum = d => { const m=String(d.origen||'').split('/').pop().match(/\d{3,}/); return m?Number(m[0]):0; };
+const dpMasReciente = (a,b) => (b.anio||0)-(a.anio||0) || String(b.fecha_doc||'').localeCompare(String(a.fecha_doc||'')) || dpNum(b)-dpNum(a) || (b.id||0)-(a.id||0);
 /* buscar documentos del almacén para asociarlos a la obra: los del mismo proveedor y año cercano primero */
 function elegirDocObra(id,k,nom,q0){ const o=obraPorId(id); const y=+(o.anio||anioObra(o)||2026); const ya=new Set(docsObra(o).map(d=>d.id));
   window._edo={id,k,q:q0!=null?q0:(nom?'':(o.cliente||''))}; const pinta=()=>{ const q=normT(window._edo.q);
     const L=(DP.docs||[]).filter(d=>!ya.has(d.id)&&(!k||provClave(d.proveedor)===k)&&(!q||normT([d.proveedor,d.origen,d.anio,d.obra].join(' ')).includes(q))&&!DP_OCULTO.includes((d.gremios||[])[0]))
-      .sort((a,b)=>Math.abs((a.anio||0)-y)-Math.abs((b.anio||0)-y)||(b.anio||0)-(a.anio||0)).slice(0,150);
+      .sort(dpMasReciente).slice(0,150);
     document.getElementById('edoL').innerHTML=L.map(d=>`<tr><td>${d.anio||''}</td><td>${esc(d.proveedor)}</td><td>${{presupuesto:'Presupuesto',factura:'Factura'}[d.tipo]||esc(d.tipo)}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${d.obra?`<div class="muted" style="font-size:9pt">ya en: ${esc(d.obra)}</div>`:''}</td><td style="white-space:nowrap">${botonVer(d)} <button class="btn p" style="min-height:26px;padding:0 8px" onclick="ponDocObra('${id}',${d.id})">Asociar</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">No hay documentos con esta búsqueda.</td></tr>'; };
   cerrar(); modal(`<h2 style="margin-top:0">Asociar documento${nom?' de '+esc(nom):''} a la obra</h2><div class="muted">${esc(obraEtiq(o))}</div>
     <input id="edoQ" placeholder="Buscar proveedor, nº, concepto…" value="${esc(window._edo.q)}" oninput="window._edo.q=this.value;window._edoP()" style="width:100%;margin:8px 0">

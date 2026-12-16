@@ -156,11 +156,20 @@ async function abrir(){
 }
 
 /* El programa guarda "en su nube" con window.claude.use('db'): aquí esa nube es tu Supabase, con tu usuario */
+const conocido = {};   /* hora (ts) de cada documento tal como se cargó o se guardó desde este aparato */
 function instalarNube(){
   const db = { collection(){ return {
     async get(){ const {data, error} = await sb.from('documentos').select('clave,contenido,ts').or('clave.eq.meta,clave.like.emp*');
-      if (error) throw error; return {docs:(data||[]).map(r => ({id:r.clave, data:() => ({j:r.contenido, ts:Number(r.ts)})}))}; },
-    doc(clave){ return { async set(v){ const {error} = await sb.from('documentos').upsert({owner:UID, clave, contenido:v.j, ts:v.ts||Date.now()}); if (error) throw error; } }; }
+      if (error) throw error; (data||[]).forEach(r => { conocido[r.clave] = Number(r.ts) || 0; }); return {docs:(data||[]).map(r => ({id:r.clave, data:() => ({j:r.contenido, ts:Number(r.ts)})}))}; },
+    /* 16/12/2026: no pisar cambios más nuevos hechos desde otro aparato o por Claude: si en la nube hay una versión
+       posterior a la que se cargó, se avisa y se recarga en vez de guardar encima. */
+    doc(clave){ return { async set(v){
+      const {data: act} = await sb.from('documentos').select('ts').eq('clave', clave).maybeSingle();
+      if (act && conocido[clave] != null && Number(act.ts) > conocido[clave]) {
+        if (!window._avisoRecarga) { window._avisoRecarga = true; alert('Hay cambios más nuevos guardados desde otro aparato o por Claude. El programa se va a recargar para no perderlos. Si acabas de cambiar algo, repítelo después de recargar.'); location.reload(); }
+        throw new Error('versión antigua: se recarga'); }
+      const ts = v.ts || Date.now();
+      const {error} = await sb.from('documentos').upsert({owner:UID, clave, contenido:v.j, ts}); if (error) throw error; conocido[clave] = ts; } }; }
   }; } };
   window.claude = { use: async n => n === 'db' ? db : n === 'user' ? {id: async () => UID} : null };
   /* Documentos de proveedores: almacén privado "proveedores" + fichas en docs_proveedor (solo tu usuario, con dos pasos) */
