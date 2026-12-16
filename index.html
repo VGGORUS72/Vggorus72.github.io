@@ -196,6 +196,10 @@ function instalarNube(){
        Junta: precios de los documentos + lista del 08/12 (base_precios_0812) + precios comprobados a mano (base_precios_manual). */
     /* 16/12/2026: guarda la lista sacada de sus presupuestos enviados (archivo que elige él) para juntarla en prepararPrecios */
     /* 16/12/2026: textos sacados con OCR (Claude) de PDF escaneados: [[origen, texto]]. Solo rellena los que siguen marcados como escaneados. */
+    /* 16/12/2026: documentos cuyo texto leído contiene lo buscado (máx. 1000) */
+    async buscarTexto(q){ const t = String(q).replace(/[\\%_]/g, m => '\\' + m);
+      const {data, error} = await sb.from('docs_texto').select('doc_id').ilike('texto', '%' + t + '%').limit(1000);
+      if (error) throw error; return (data || []).map(x => x.doc_id); },
     async guardarOCR(L){ let n = 0;
       for (const [origen, texto] of L) {
         const {data} = await sb.from('docs_proveedor').select('id').eq('origen', origen);

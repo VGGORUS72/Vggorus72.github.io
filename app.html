@@ -1243,15 +1243,23 @@ async function dpLeer(){ if (DPL.enMarcha||!window.docsNube||!window.docsNube.le
   catch(e){ DPL.err='No se pudo terminar: '+(e.message||e)+'. Vuelve a pulsar: sigue donde iba.'; }
   DPL.enMarcha=false; pintar(); }
 const DP_CLI=['Clientes · documentos recibidos','Acronem · presupuestos y facturas emitidas'], DP_OCULTO=['Sin identificar (archivo)'];
+/* 16/12/2026: buscador grande; también busca dentro del texto leído de los PDF (tabla docs_texto) */
+function dpEscribe(v){ DP.q=v; clearTimeout(window._tdp); window._tdp=setTimeout(async()=>{ pintar(); dpFoco();
+    const q=(DP.q||'').toLowerCase().trim();
+    if (q.length>=3 && window.docsNube && window.docsNube.buscarTexto && DP.tq!==q){ DP.tqCargando=true;
+      try { const ids=await window.docsNube.buscarTexto(q); if ((DP.q||'').toLowerCase().trim()===q){ DP.tq=q; DP.tids=new Set(ids); } } catch(e){}
+      DP.tqCargando=false; pintar(); dpFoco(); } },350); }
+function dpFoco(){ const e=document.getElementById('dpq'); if(e){ e.focus(); e.setSelectionRange(e.value.length,e.value.length); } }
 function pDocsProv(modo){ modo=modo||'prov'; const esCli=modo==='cli', tit=esCli?'Documentos de clientes':'Documentos de proveedores', quien=esCli?'Cliente':'Proveedor';
   const web=!!window.docsNube;
   if (!web) return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div><div class="aviso">Esto solo funciona en la web propia, con tu sesión.</div></main>`;
   if (DP.docs==null){ if (!DP.cargando) setTimeout(dpCargar,0); return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div><p>${DP.err?esc(DP.err):'Cargando…'}</p></main>`; }
   if (DP.modo!==modo){ DP.modo=modo; DP.f={g:'',p:'',a:'',t:''}; DP.q=''; }
   const gr=d=>(d.gremios||[])[0]||'Sin gremio', BASE=DP.docs.filter(d=>!DP_OCULTO.includes(gr(d)) && (esCli===DP_CLI.includes(gr(d))));
-  const q=(DP.q||'').toLowerCase(), F=DP.f;
+  const q=(DP.q||'').toLowerCase().trim(), F=DP.f;
   const pasa=(d,sin)=>(sin==='g'||!F.g||gr(d)===F.g)&&(sin==='p'||!F.p||d.proveedor===F.p)&&(sin==='a'||!F.a||String(d.anio)===F.a)&&(sin==='t'||!F.t||d.tipo===F.t);
-  const L=BASE.filter(d=>pasa(d)&&(!q||[d.proveedor,d.titulo,d.origen,gr(d),d.anio,d.obra].join(' ').toLowerCase().includes(q)));
+  const enTexto=d=>DP.tq===q&&DP.tids&&DP.tids.has(d.id);
+  const L=BASE.filter(d=>pasa(d)&&(!q||[d.proveedor,d.titulo,d.origen,gr(d),d.anio,d.obra].join(' ').toLowerCase().includes(q)||enTexto(d)));
   const opc=(k,val,et)=>{ const vs=[...new Set(BASE.filter(d=>pasa(d,k)).map(val))].sort((a,b)=>k==='a'?b-a:String(a).localeCompare(String(b),'es'));
     return `<select onchange="DP.f.${k}=this.value;pintar()" style="min-width:150px"><option value="">${et}: todos</option>${vs.map(v=>`<option value="${esc(String(v))}" ${String(v)===F[k]?'selected':''}>${esc(k==='t'?({presupuesto:'Presupuestos',factura:'Facturas',ficha:'Fichas técnicas',otro:'Otros'}[v]||v):String(v))}</option>`).join('')}</select>`; };
   const combos=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px">${opc('g',gr,esCli?'Grupo':'Gremio')}${opc('p',d=>d.proveedor,quien)}${opc('a',d=>d.anio,'Año')}${opc('t',d=>d.tipo,'Tipo')}${(F.g||F.p||F.a||F.t||q)?`<button class="btn" onclick="DP.f={g:'',p:'',a:'',t:''};DP.q='';pintar()">Quitar filtros</button>`:''}</div>`;
@@ -1262,8 +1270,10 @@ function pDocsProv(modo){ modo=modo||'prov'; const esCli=modo==='cli', tit=esCli
     return `<section class="card" style="margin-top:8px;padding:0"><div style="display:flex;justify-content:space-between;padding:10px 14px;cursor:pointer" onclick="DP.abierto[${esc(JSON.stringify(g))}]=!DP.abierto[${esc(JSON.stringify(g))}];pintar()"><b>${ab?'▾':'▸'} ${esc(g)}</b><span class="muted">${Object.keys(ps).length} ${esCli?'clientes':'proveedores'} · ${n} documentos</span></div>
     ${ab?Object.keys(ps).sort((a,b)=>a.localeCompare(b,'es')).map(pv=>{ const ds=ps[pv].sort((a,b)=>(b.anio||0)-(a.anio||0)||a.titulo.localeCompare(b.titulo,'es')||b.version-a.version);
       return `<div style="padding:4px 14px 10px 30px"><div style="font-weight:bold">${esc(pv)} <span class="muted" style="font-weight:normal">· ${ds.length}</span></div>
-      <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
-  return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1><input placeholder="${esCli?'Buscar cliente, documento, obra…':'Buscar proveedor, gremio, documento, obra…'}" value="${esc(DP.q)}" oninput="DP.q=this.value;clearTimeout(window._tdp);window._tdp=setTimeout(()=>{pintar();const e=document.querySelector('main input');e.focus();e.setSelectionRange(e.value.length,e.value.length)},300)" style="min-width:260px"></div>
+      <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${q&&enTexto(d)&&![d.proveedor,d.titulo,d.origen,d.obra].join(' ').toLowerCase().includes(q)?' <span class="chip">lo pone dentro del PDF</span>':''}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
+  return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div>
+  <div style="display:flex;gap:8px;align-items:center;margin:4px 0 2px"><span style="font-size:16pt">🔍</span><input id="dpq" placeholder="Escribe aquí lo que buscas: Cibeles, Manu, pladur, Acanto…" value="${esc(DP.q)}" oninput="dpEscribe(this.value)" style="flex:1 1 auto;font-size:13pt;padding:10px;border:2px solid #1D8A86;border-radius:8px"></div>
+  <div class="muted" style="font-size:9.5pt;margin-bottom:4px">Busca en el nombre del ${esCli?'cliente':'proveedor'}, del archivo y de la obra, y también <b>dentro del texto del PDF</b> (a partir de 3 letras).${DP.tqCargando?' Buscando dentro de los PDF…':''}</div>
   ${combos}<div class="muted">${L.length} documentos${filtrado?' encontrados':''} · ${esCli?'pulsa un grupo para ver sus clientes':'pulsa un gremio para ver sus proveedores'} · "Ver" abre el PDF original.</div>${filas||'<div class="aviso" style="margin-top:10px">Todavía no hay documentos. Súbelos desde Documentos › Subir documentos.</div>'}</main>`;
 }
 
