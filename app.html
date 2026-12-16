@@ -1327,7 +1327,7 @@ const okDoc = o => o.docOK || ((D().docOKHist||{})[o.id]);
 function marcaOK(o,v){ const propia=(D().obras||[]).includes(o)||(D().historico||[]).includes(o);
   if (propia){ if (v) o.docOK=v; else delete o.docOK; } else { const M=D().docOKHist=D().docOKHist||{}; if (v) M[o.id]=v; else delete M[o.id]; } }
 function docOK(id,si){ marcaOK(obraPorId(id), si?isoD(new Date()):null); guardar(); cerrar(); pintar(); verDocsDe(id); }
-function verDocsDe(id){ if (window._vinc===id) return modalVinculo(id); if ((D().obras||[]).some(x=>x.id===id) && vista.emp==='AS') return verCostes(id); verDocsObra(id); }
+function verDocsDe(id){ if (window._vinc===id||window._vincId===id) return modalVinculo(id); if ((D().obras||[]).some(x=>x.id===id) && vista.emp==='AS') return verCostes(id); verDocsObra(id); }
 function verDocsObra(id){ const o=obraPorId(id); if (!o) return;
   modal(`<h2 style="margin-top:0">Documentación · ${esc(o.anio||'')} ${esc(o.cliente||'')} · ${esc(o.direccion||'')} · ${esc(o.descripcion||'')}</h2>
     <div class="cpk">${[['Importe cliente',eur(o.presup)],['Coste',eur(o.coste)],['Facturado',eur(facturado(o))]].map(k=>`<div><span>${k[0]}</span><b>${k[1]} €</b></div>`).join('')}</div>
@@ -1340,11 +1340,23 @@ function vincEstado(o){ const pc=presClienteDe(o), N=docsObra(o).filter(esNuestr
   const nuestro = pc.app.some(p=>p.estado==='aceptada') || pc.ant.length>0 || N.some(d=>d.tipo==='presupuesto');
   const P=provsObra(o); const provOK = P.length>0 && P.every(r=>r.okPres) && P.some(r=>r.pres.length>0);
   return {nuestro, P, provOK, ok:nuestro&&provOK, pc, N}; }
-function avisoVinculo(){ const L=(D().obras||[]).filter(o=>o.vincPend); if (!L.length) return '';
-  return `<div class="aviso" style="background:#FDECEA;color:#C0392B"><b>Pedidos aprobados sin vincular sus presupuestos (${L.length}):</b> ${L.map(o=>`<a href="#" style="color:#C0392B;font-weight:bold" onclick="modalVinculo('${o.id}');return false">${esc(o.nPresup||'')} ${esc(o.cliente||'')} · ${esc(o.descripcion||'')}</a>`).join(' · ')}</div>`; }
-function modalVinculo(id){ const o=obraPorId(id); if (!o) return; window._vinc=id; cerrar();
+function avisoVinculo(){ const L=(D().obras||[]).filter(o=>o.vincPend);
+  const lista=vincObligatoria()?`<div style="margin:4px 0"><a href="#" onclick="sinVincular();return false">📎 Ver las obras aprobadas de este año sin sus presupuestos vinculados</a></div>`:'';
+  if (!L.length) return lista;
+  return `<div class="aviso" style="background:#FDECEA;color:#C0392B"><b>Pedidos aprobados sin vincular sus presupuestos (${L.length}):</b> ${L.map(o=>`<a href="#" style="color:#C0392B;font-weight:bold" onclick="modalVinculo('${o.id}');return false">${esc(o.nPresup||'')} ${esc(o.cliente||'')} · ${esc(o.descripcion||'')}</a>`).join(' · ')}</div>${lista}`; }
+/* 16/12/2026: lista de obras aprobadas del año que aún no tienen vinculados nuestro presupuesto o los de sus proveedores */
+function sinVincular(){ cerrar(); window._vinc=null; window._vincId=null; window._vincLibre=false;
+  if (window.docsNube && DP.docs==null){ if (!DP.cargando) dpCargar().then(sinVincular); return modal(`<h2 style="margin-top:0">Obras aprobadas sin vincular</h2><p>Cargando documentos…</p>`); }
+  const y=String(new Date().getFullYear()); const L=(D().obras||[]).filter(o=>esF(o.acepta)&&String(o.acepta).startsWith(y)&&o.tieneCod!==false).map(o=>({o,e:vincEstado(o)})).filter(x=>!x.e.ok).sort((a,b)=>String(b.o.acepta).localeCompare(String(a.o.acepta)));
+  const mk=b=>b?'<b style="color:#1E7B34">✓</b>':'<b style="color:#C00000">falta</b>';
+  modal(`<h2 style="margin-top:0">📎 Obras aprobadas en ${y} sin sus presupuestos vinculados (${L.length})</h2>
+    <div class="muted" style="margin-bottom:6px">Las más recientes arriba. Pulsa una obra para vincular lo que falta.</div>
+    <div class="tabla" style="max-height:62vh"><table><thead><tr><th>Aprobada</th><th>Nº</th><th>Cliente · obra</th><th>Nuestro</th><th>Proveedores</th></tr></thead><tbody>
+    ${L.map(x=>`<tr class="click" onclick="modalVinculo('${x.o.id}',true)"><td>${fechaCorta(x.o.acepta)}</td><td>${esc(x.o.nPresup||'')}</td><td style="white-space:normal">${esc(x.o.cliente||'')} · ${esc(x.o.direccion||'')} · ${esc(x.o.descripcion||'')}</td><td>${mk(x.e.nuestro)}</td><td>${mk(x.e.provOK)}</td></tr>`).join('')||'<tr><td colspan="5" class="muted">Todas las obras aprobadas este año tienen sus presupuestos vinculados.</td></tr>'}</tbody></table></div>
+    <div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+function modalVinculo(id,libre){ if (libre!=null) window._vincLibre=!!libre; libre=window._vincLibre; const o=obraPorId(id); if (!o) return; window._vinc=libre?null:id; window._vincId=id; cerrar();
   if (!window.docsNube){ window._vinc=null; return modal(`<h2 style="margin-top:0">Pedido aprobado</h2><div class="aviso">Para vincular los presupuestos hay que estar en la web propia, con tu sesión. La obra queda pendiente en rojo.</div><div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
-  if (DP.docs==null){ if (!DP.cargando) dpCargar().then(()=>{ if (window._vinc===id) modalVinculo(id); }); return modal(`<h2 style="margin-top:0">Pedido aprobado</h2><p>Cargando documentos…</p>`); }
+  if (DP.docs==null){ if (!DP.cargando) dpCargar().then(()=>{ if (window._vincId===id) modalVinculo(id); }); return modal(`<h2 style="margin-top:0">Pedido aprobado</h2><p>Cargando documentos…</p>`); }
   const e=vincEstado(o), mk=b=>b?'<b style="color:#1E7B34">✓ hecho</b>':'<b style="color:#C00000">falta</b>';
   const filas=e.P.map(r=>`<tr><td><b>${esc(r.nom)}</b>${r.lineas.length?`<div class="muted" style="font-size:9pt">Previsto ${eur(sumA(r.lineas,c=>c.imp))} €</div>`:''}</td><td>${mk(r.okPres&&(r.pres.length>0||!r.lineas.some(c=>c.tipo==='pres')))}${r.pres.map(d=>lineaDoc(d,id)).join('')}</td>
     <td><button class="btn" style="min-height:26px;padding:0 8px" onclick="elegirDocObra('${id}',${esc(JSON.stringify(r.k))},${esc(JSON.stringify(r.nom))})">+ Asociar su presupuesto</button></td></tr>`).join('');
@@ -1358,8 +1370,8 @@ function modalVinculo(id){ const o=obraPorId(id); if (!o) return; window._vinc=i
     <button class="btn" style="margin-top:6px" onclick="elegirDocObra('${id}','','','')">+ Asociar presupuesto de otro proveedor</button>
     <div class="barra" style="margin-top:14px;justify-content:flex-end;gap:8px;flex-wrap:wrap">
       ${e.ok?`<button class="btn p" onclick="vincTerminar('${id}')">✓ Terminar: todo vinculado</button>`
-        :`<span class="muted" style="flex:1 1 200px">No se puede terminar hasta que no falte nada.</span><button class="btn" onclick="vincSalir('${id}')">Salir para subir documentos (queda pendiente en rojo)</button>`}</div>`); }
-function vincTerminar(id){ const o=obraPorId(id); window._vinc=null; delete o.vincPend; o.vincOK=isoD(new Date()); guardar(); cerrar(); vista.toast='Pedido vinculado: nuestro presupuesto y los de los proveedores.'; pintar(); }
+        :libre?`<button class="btn" onclick="window._vincId=null;window._vincLibre=false;sinVincular()">Volver a la lista</button>`:`<span class="muted" style="flex:1 1 200px">No se puede terminar hasta que no falte nada.</span><button class="btn" onclick="vincSalir('${id}')">Salir para subir documentos (queda pendiente en rojo)</button>`}</div>`); }
+function vincTerminar(id){ const o=obraPorId(id); const lib=window._vincLibre; window._vinc=null; window._vincId=null; window._vincLibre=false; delete o.vincPend; o.vincOK=isoD(new Date()); guardar(); cerrar(); vista.toast='Pedido vinculado: nuestro presupuesto y los de los proveedores.'; pintar(); if (lib) sinVincular(); }
 function vincSalir(id){ const o=obraPorId(id); window._vinc=null; o.vincPend=o.vincPend||isoD(new Date()); guardar(); cerrar(); vista.toast='La obra queda pendiente de vincular (aviso en rojo en el control de obra).'; pintar(); }
 /* 16/12/2026 (orden del usuario): al asociar, los más recientes arriba: año, fecha del documento, número del documento y lo último subido */
 const dpNum = d => { const m=String(d.origen||'').split('/').pop().match(/\d{3,}/); return m?Number(m[0]):0; };
