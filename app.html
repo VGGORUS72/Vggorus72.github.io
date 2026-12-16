@@ -2250,7 +2250,7 @@ function pArticulos(){
   const porFam={}; arts().forEach(a=>porFam[a.fam]=(porFam[a.fam]||0)+1);
   const N=L.length, P=50, pag=Math.min(AR.pag, Math.max(1,Math.ceil(N/P))); const V=L.slice((pag-1)*P,pag*P);
   const filas=V.map(a=>`<tr class="click" onclick="verArt('${a.cod}')"><td>${esc(a.cod)}</td><td style="white-space:normal">${esc(a.corta)}${a.pend?' <span class="chip">revisar</span>':''}</td><td>${esc(famDe(a.fam).nom)}</td><td>${esc(a.ud||'')}</td><td>${a.cerrado?'<span class="chip">precio cerrado</span>':'por medida'}</td><td class="n">${a.n}</td><td class="n">${(a.claves||[]).length||''}</td></tr>`).join('');
-  return `<main>${barraEmpresas()}<div class="barra"><h1>Artículos y familias</h1><button class="btn" onclick="nuevaFam()">+ Nueva familia</button><button class="btn p" onclick="nuevoArt()">+ Nuevo artículo</button></div>
+  return `<main>${barraEmpresas()}<div class="barra"><h1>Artículos y familias</h1><button class="btn p" onclick="compararPrecios()">🔍 Comparar precios</button><button class="btn" onclick="nuevaFam()">+ Nueva familia</button><button class="btn p" onclick="nuevoArt()">+ Nuevo artículo</button></div>
     ${vista.emp!=='AS'?`<div class="aviso">Artículos de ${esc(S.empresas[vista.emp].razon)}: la misma pantalla que en Acronem. Empieza vacía; crea las familias y los artículos que uses en tus presupuestos y facturas (servicios de asesoría, concursos, comisiones…), o se crearán solos a partir de las facturas que emitas desde el programa.</div>`:`<div class="aviso">Sacados de tus <b>881 presupuestos</b> (7.959 partidas agrupadas en ${ART_AS.articulos.filter(a=>!a.pend).length} artículos genéricos, sin repetidos; lo que aún no encaja queda en grupos «revisar» de cada familia). Escribe lo que buscas, por ejemplo <b>pladur</b>, <b>mampara doble</b> o <b>contenedor</b>, y salen todos para elegir. Cada artículo guarda <b>nuestro texto</b> (corto y largo), la unidad (ml, m², ud…) y si va <b>por medida</b> (cantidad × precio) o a <b>precio cerrado</b> (la medida se indica pero no se multiplica). También guarda, sin nombres ni importes, <b>cómo lo describen los proveedores</b>, para reconocerlo solo cuando llegue su presupuesto y poner nuestro texto.</div>`}
     <section class="card"><div class="barra" style="gap:10px;flex-wrap:wrap">
       <input id="arq" value="${esc(AR.q)}" placeholder="Buscar: pladur, mampara doble, luminaria…" style="min-width:280px;flex:1" oninput="AR.q=this.value;AR.pag=1;pintarArt()">
@@ -2261,6 +2261,52 @@ function pArticulos(){
       ${N>P?`<div class="barra" style="justify-content:center;margin-top:8px"><button class="btn" ${pag<=1?'disabled':''} onclick="AR.pag=${pag-1};pintar()">‹ Anterior</button><button class="btn" ${pag*P>=N?'disabled':''} onclick="AR.pag=${pag+1};pintar()">Siguiente ›</button></div>`:''}
     </section></main>`; }
 function normTxt2(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+/* ---------- Comparar precios (16/12/2026): un material, todos los proveedores, de más barato a más caro ----------
+   Sale de tu histórico de presupuestos de proveedor (PRECIOS). El tipo (suministro, instalación, transporte) se lee del
+   texto del propio proveedor; si su texto no lo dice, sale "No lo dice" (no se supone). Líneas repetidas iguales, una vez. */
+const CP={q:'',ud:'',tipo:'',desde:'',prov:''};
+const CP_T={S:'Solo suministro',I:'Solo instalación',SI:'Suministro e instalación',T:'Transporte',N:'No lo dice'};
+function cpTipo(t){ const s=normTxt2(t); const su=/suministr/.test(s), ins=/instalaci|montaje|colocaci|mano de obra/.test(s), tr=/\btransporte|\bportes?\b/.test(s);
+  if (su&&ins) return 'SI'; if (su) return 'S'; if (ins) return 'I'; if (tr) return 'T'; return 'N'; }
+function cpLineas(){ const ws=normTxt2(CP.q).split(' ').filter(Boolean); if (!ws.length) return [];
+  const vist={};
+  return (PRECIOS||[]).map(r=>({prov:r[0]||'',ud:String(r[4]||'').toLowerCase()||'sin unidad',precio:Number(r[5])||0,txt:r[6]||'',anio:Number(r[7])||0,ref:r[8]||'',tipo:cpTipo(r[6])}))
+    .filter(x=>{ const t=normTxt2(x.txt+' '+x.ref); return ws.every(w=>t.includes(w)); })
+    .filter(x=>x.precio>0 && (!CP.ud||x.ud===CP.ud) && (!CP.tipo||x.tipo===CP.tipo) && (!CP.prov||x.prov===CP.prov) && (!CP.desde||x.anio>=Number(CP.desde)))
+    .filter(x=>{ const k=[x.prov,x.ud,x.precio,normTxt2(x.txt)].join('|'); if (vist[k]) return false; vist[k]=1; return true; })
+    .sort((a,b)=>a.ud.localeCompare(b.ud)||a.precio-b.precio||b.anio-a.anio); }
+/* su presupuesto en el almacén: solo si hay UN documento cuyo nombre lo contiene (si hay dudas, no se enseña) */
+function cpDoc(ref){ const k=normTxt2(ref).trim(); if (!k||k.length<6||!DP.docs) return null; const L=DP.docs.filter(d=>normTxt2(d.origen||'').includes(k)); return L.length===1?L[0]:null; }
+function compararPrecios(){ if (!DP.docs && window.docsNube) dpCargar(); modalCP(); }
+function modalCP(){ cerrar();
+  if (!(PRECIOS||[]).length) return modal(`<h2 style="margin-top:0">Comparar precios</h2><div class="aviso">En ${esc(S.empresas[vista.emp].razon)} todavía no hay precios de proveedores guardados.</div><div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`);
+  const todas=CP.q?(()=>{ const g=Object.assign({},CP); CP.ud='';CP.tipo='';CP.prov='';CP.desde=''; const L=cpLineas(); Object.assign(CP,g); return L; })():[];
+  const L=cpLineas();
+  const uds=[...new Set(todas.map(x=>x.ud))].sort(), provs=[...new Set(todas.map(x=>x.prov))].sort(), anios=[...new Set(todas.map(x=>x.anio).filter(Boolean))].sort((a,b)=>b-a);
+  /* resumen: por proveedor y unidad, el más barato, la media, el último y cuántas veces */
+  const R={}; L.forEach(x=>{ const k=x.prov+'|'+x.ud; const o=R[k]=R[k]||{prov:x.prov,ud:x.ud,n:0,s:0,min:Infinity,ult:null};
+    o.n++; o.s+=x.precio; o.min=Math.min(o.min,x.precio); if (!o.ult||x.anio>o.ult.anio) o.ult=x; });
+  const res=Object.values(R).sort((a,b)=>a.ud.localeCompare(b.ud)||a.min-b.min);
+  const sel=(v,lista,etq,camp)=>`<select onchange="CP.${camp}=this.value;modalCP()"><option value="">${etq}</option>${lista.map(o=>`<option value="${esc(String(o[0]))}" ${String(o[0])===String(v)?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`;
+  modal(`<h2 style="margin-top:0">🔍 Comparar precios de proveedores</h2>
+    <div class="muted" style="margin-bottom:6px">Escribe el material (p. ej. <b>pvc</b>, <b>pladur</b>, <b>moqueta</b>) y pulsa Buscar. Sale de tus presupuestos de proveedor guardados, ordenado de más barato a más caro <b>dentro de la misma unidad</b>.</div>
+    <div class="barra" style="gap:8px;flex-wrap:wrap">
+      <input id="cpq" value="${esc(CP.q)}" placeholder="Material: pvc, pladur, mampara…" style="flex:1 1 220px" onkeydown="if(event.key==='Enter'){CP.q=this.value;CP.ud='';CP.prov='';modalCP()}">
+      <button class="btn p" onclick="CP.q=$('#cpq').value;CP.ud='';CP.prov='';modalCP()">Buscar</button></div>
+    ${CP.q?`<div class="barra" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+      ${sel(CP.ud,uds.map(u=>[u,u]),'Todas las unidades','ud')}
+      ${sel(CP.tipo,Object.entries(CP_T),'Todo (suministro, instalación…)','tipo')}
+      ${sel(CP.prov,provs.map(p=>[p,p]),'Todos los proveedores','prov')}
+      ${sel(CP.desde,anios.map(a=>[a,'Desde '+a]),'Todos los años','desde')}</div>
+    <div class="muted" style="margin:8px 0">${L.length} precios distintos de ${provs.length} proveedores. El tipo se lee del texto del proveedor; "No lo dice" = su texto no indica si es suministro o instalación.</div>
+    ${res.length?`<h3 style="margin:6px 0">Resumen por proveedor</h3><div class="tabla" style="max-height:26vh"><table class="histT"><thead><tr><th>Proveedor</th><th>Ud</th><th class="n">Más barato</th><th class="n">Media</th><th class="n">Último</th><th class="n">Veces</th></tr></thead><tbody>
+      ${res.map(o=>`<tr><td><b>${esc(o.prov)}</b></td><td>${esc(o.ud)}</td><td class="n">${eur(o.min)}</td><td class="n">${eur(o.s/o.n)}</td><td class="n">${eur(o.ult.precio)}${o.ult.anio?` <span class="muted">(${o.ult.anio})</span>`:''}</td><td class="n">${o.n}</td></tr>`).join('')}</tbody></table></div>`:''}
+    <h3 style="margin:10px 0 6px">Todos los precios</h3>
+    <div class="tabla" style="max-height:38vh"><table class="histT"><thead><tr><th>Proveedor · su texto</th><th>Ud</th><th>Tipo</th><th class="n">Precio</th><th>Año</th><th></th></tr></thead><tbody>
+      ${L.slice(0,300).map(x=>{ const d=cpDoc(x.ref); return `<tr><td style="white-space:normal"><b>${esc(x.prov)}</b> · ${esc(x.txt)}${x.ref?`<div class="muted" style="font-size:8.5pt">${esc(x.ref)}</div>`:''}</td><td>${esc(x.ud)}</td><td>${CP_T[x.tipo]}</td><td class="n"><b>${eur(x.precio)}</b></td><td>${x.anio||'<span class="muted">sin año</span>'}</td><td>${d?botonVer(d):''}</td></tr>`; }).join('')||'<tr><td colspan="6" class="muted">No hay precios con esa búsqueda y esos filtros.</td></tr>'}
+    </tbody></table></div>${L.length>300?'<div class="muted">Se enseñan los 300 primeros: afina con los filtros.</div>':''}`:''}
+    <div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`);
+  const q=$('#cpq'); if (q && !CP.q) q.focus(); }
 function pintarArt(){ clearTimeout(window._art); window._art=setTimeout(()=>{ pintar(); const q=$('#arq'); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); } },250); }
 let ART_TXT=[];
 function verArt(cod){ const a=arts().find(x=>x.cod===cod); if(!a) return; cerrar(); ART_TXT=(a.variantes||[]).map(v=>v[1]);
