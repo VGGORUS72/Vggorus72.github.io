@@ -191,7 +191,30 @@ function instalarNube(){
         let {error} = await sb.from('docs_texto').upsert(fila, {onConflict:'doc_id'});
         if (error) { R.fallos++; ({error} = await sb.from('docs_texto').upsert({doc_id:d.id, owner:UID, error:String(error.message||error).slice(0,300)}, {onConflict:'doc_id'})); }
         R.hechos++; aviso(R); } };
-      await Promise.all([uno(), uno()]); return R; } };
+      await Promise.all([uno(), uno()]); return R; },
+    /* 16/12/2026: preparar la lista de precios para "Comparar precios" a partir de los textos leídos (lib/precios.js).
+       Junta: precios de los documentos + lista del 08/12 (base_precios_0812) + precios comprobados a mano (base_precios_manual). */
+    async prepararPrecios(aviso){
+      if (!window.Precios) await new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'lib/precios.js'; sc.onload = ok; sc.onerror = mal; document.head.appendChild(sc); });
+      const P = window.Precios; const filas = []; let d = 0, leidos = 0;
+      for (;;) { const {data, error} = await sb.from('docs_texto').select('doc_id,texto,docs_proveedor(proveedor,gremios,tipo,anio,origen)')
+          .eq('escaneado', false).not('texto', 'is', null).order('doc_id').range(d, d + 99);
+        if (error) throw error;
+        for (const r of (data || [])) { const f = r.docs_proveedor || {}; const o = f.origen || ''; const g = (f.gremios || [])[0] || '';
+          if (/^(PRESUPUESTOS|FRAS EMITIDAS)\//i.test(o) || /^(Acronem|Clientes) ·/.test(g)) continue;
+          const fe = P.fecha(r.texto); const ref = o.split('/').pop();
+          for (const l of P.lineas(r.texto)) filas.push([f.proveedor || '', g, '', '', l.ud, l.neto, l.desc, f.anio || null, ref, f.tipo === 'factura' ? 1 : 0, r.doc_id, l.tipo, fe]); }
+        leidos += (data || []).length; aviso({leidos, lineas: filas.length});
+        if (!data || data.length < 100) break; d += 100; }
+      const leer = async k => { const {data} = await sb.from('documentos').select('contenido').eq('clave', k).maybeSingle(); if (!data) return [];
+        const c = data.contenido; try { return typeof c === 'string' ? JSON.parse(c) : c; } catch (e) { return []; } };
+      const viejas = (await leer('base_precios_0812')).map(r => [String(r[0] || '').toUpperCase(), r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], null, P.tipo(r[6]), '']);
+      const manual = await leer('base_precios_manual');
+      const vistas = new Set(), todo = [];
+      for (const r of manual.concat(filas, viejas)) { const k = [String(r[0]).toUpperCase(), r[4], Number(r[5]).toFixed(2), P.sinT(r[6]).replace(/[^a-z0-9]/g, '').slice(0, 80)].join('|');
+        if (vistas.has(k)) continue; vistas.add(k); todo.push(r); }
+      const {error} = await sb.from('documentos').upsert({owner: UID, clave: 'base_precios', contenido: JSON.stringify(todo), ts: Date.now()});
+      if (error) throw error; return {leidos, lineas: filas.length, total: todo.length, manual: manual.length, viejas: viejas.length}; } };
   window.salirMultiempresa = async () => { await sb.auth.signOut(); location.reload(); };
 }
 

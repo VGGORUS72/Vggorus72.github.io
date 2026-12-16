@@ -1215,8 +1215,18 @@ function pDocsSubir(){
     <p style="margin:0 0 8px">El programa abre <b>cada PDF del almacén</b>, lee su texto y lo guarda, para que Claude saque los precios de todos los presupuestos y facturas de proveedores. Solo lee los que aún no ha leído: si lo cortas, al volver a pulsar sigue donde iba. Hazlo desde el ordenador y no cierres la pestaña mientras lee.</p>
     ${DPL.enMarcha?`<p>Leyendo… <b id="dpl_prog">${DPL.r?DPL.r.hechos+' de '+DPL.r.total:'preparando'}</b></p>`:`<button class="btn p" onclick="dpLeer()">📖 Leer los documentos del almacén</button>`}
     ${DPL.fin&&DPL.r?`<p style="margin-top:8px"><b>Terminado:</b> ${DPL.r.hechos} leídos${DPL.r.escaneados?` · ${DPL.r.escaneados} escaneados (sin texto: los paso yo a texto)`:''}${DPL.r.fallos?` · <span style="color:#C0392B">${DPL.r.fallos} con error</span>`:''}.</p>`:''}
-    ${DPL.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(DPL.err)}</div>`:''}</section>`:''}</main>`;
+    ${DPL.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(DPL.err)}</div>`:''}</section>
+  <section class="card" style="margin-top:10px"><h2 style="margin-top:0">💶 Preparar la lista de precios</h2>
+    <p style="margin:0 0 8px">Después de leer los documentos: el programa saca de cada presupuesto y factura de proveedor las líneas de precio que <b>cuadran solas</b> (cantidad × precio = importe) y prepara la lista que usa <b>Artículos y familias › Comparar precios</b>.</p>
+    ${DPP.enMarcha?`<p>Preparando… <b id="dpp_prog">${DPP.r?DPP.r.leidos+' documentos · '+DPP.r.lineas+' precios':'empezando'}</b></p>`:`<button class="btn p" onclick="dpPrecios()">💶 Preparar la lista de precios</button>`}
+    ${DPP.fin&&DPP.r?`<p style="margin-top:8px"><b>Terminado:</b> ${DPP.r.total} precios en la lista (${DPP.r.lineas} sacados de ${DPP.r.leidos} documentos). Cierra y abre el programa para usarlos.</p>`:''}
+    ${DPP.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(DPP.err)}</div>`:''}</section>`:''}</main>`;
 }
+const DPP={enMarcha:false,fin:false,r:null,err:''};
+async function dpPrecios(){ if (DPP.enMarcha||!window.docsNube||!window.docsNube.prepararPrecios) return; DPP.enMarcha=true; DPP.fin=false; DPP.err=''; pintar();
+  try { DPP.r=await window.docsNube.prepararPrecios(r=>{ DPP.r=Object.assign({},r); const el=document.getElementById('dpp_prog'); if (el) el.textContent=r.leidos+' documentos · '+r.lineas+' precios'; }); DPP.fin=true; }
+  catch(e){ DPP.err='No se pudo terminar: '+(e.message||e)+'. Vuelve a pulsar.'; }
+  DPP.enMarcha=false; pintar(); }
 const DPL={enMarcha:false,fin:false,r:null,err:''};
 async function dpLeer(){ if (DPL.enMarcha||!window.docsNube||!window.docsNube.leerTodo) return; DPL.enMarcha=true; DPL.fin=false; DPL.err=''; pintar();
   try { await window.docsNube.leerTodo(r=>{ DPL.r=Object.assign({},r); const el=document.getElementById('dpl_prog'); if (el) el.textContent=r.hechos+' de '+r.total; }); DPL.fin=true; }
@@ -2275,18 +2285,20 @@ function normTxt2(s){ return String(s||'').toLowerCase().normalize('NFD').replac
    Sale de tu histórico de presupuestos de proveedor (PRECIOS). El tipo (suministro, instalación, transporte) se lee del
    texto del propio proveedor; si su texto no lo dice, sale "No lo dice" (no se supone). Líneas repetidas iguales, una vez. */
 const CP={q:'',ud:'',tipo:'',desde:'',prov:''};
-const CP_T={S:'Solo suministro',I:'Solo instalación',SI:'Suministro e instalación',T:'Transporte',N:'No lo dice'};
+const CP_T={S:'Solo suministro',I:'Solo instalación',SI:'Suministro e instalación',D:'Desmontaje o retirada',T:'Transporte',N:'No lo dice'};
+const CP_SIN=[['pvc','vinil','lvt','biovinil','linoleo'],['pladur','yesolaminado','pyl'],['moqueta','alfombra'],['mampara','vidrio','cristal'],['luminaria','pantallaled','downlight','panelled']];
 function cpTipo(t){ const s=normTxt2(t); const su=/suministr/.test(s), ins=/instalaci|montaje|colocaci|mano de obra/.test(s), tr=/\btransporte|\bportes?\b/.test(s);
   if (su&&ins) return 'SI'; if (su) return 'S'; if (ins) return 'I'; if (tr) return 'T'; return 'N'; }
 function cpLineas(){ const ws=normTxt2(CP.q).split(' ').filter(Boolean); if (!ws.length) return [];
   const vist={};
-  return (PRECIOS||[]).map(r=>({prov:r[0]||'',ud:String(r[4]||'').toLowerCase()||'sin unidad',precio:Number(r[5])||0,txt:r[6]||'',anio:Number(r[7])||0,ref:r[8]||'',tipo:cpTipo(r[6])}))
-    .filter(x=>{ const t=normTxt2(x.txt+' '+x.ref); return ws.every(w=>t.includes(w)); })
+  const grupos=ws.map(w=>{ const w2=w.replace(/ /g,''); const g=CP_SIN.find(G=>G.some(x=>w2.startsWith(x)||x.startsWith(w2))); return g?g:[w2]; });
+  return (PRECIOS||[]).map(r=>({prov:r[0]||'',ud:String(r[4]||'').toLowerCase()||'sin unidad',precio:Number(r[5])||0,txt:r[6]||'',anio:Number(r[7])||Number(String(r[12]||'').slice(0,4))||0,ref:r[8]||'',fra:!!r[9],doc:r[10]||null,fecha:r[12]||'',tipo:r[11]||cpTipo(r[6])}))
+    .filter(x=>{ const t=normTxt2(x.txt+' '+x.ref).replace(/[^a-z0-9]/g,''); return grupos.every(g=>g.some(w=>t.includes(w))); })
     .filter(x=>x.precio>0 && (!CP.ud||x.ud===CP.ud) && (!CP.tipo||x.tipo===CP.tipo) && (!CP.prov||x.prov===CP.prov) && (!CP.desde||x.anio>=Number(CP.desde)))
     .filter(x=>{ const k=[x.prov,x.ud,x.precio,normTxt2(x.txt)].join('|'); if (vist[k]) return false; vist[k]=1; return true; })
     .sort((a,b)=>a.ud.localeCompare(b.ud)||a.precio-b.precio||b.anio-a.anio); }
 /* su presupuesto en el almacén: solo si hay UN documento cuyo nombre lo contiene (si hay dudas, no se enseña) */
-function cpDoc(ref){ const k=normTxt2(ref).trim(); if (!k||k.length<6||!DP.docs) return null; const L=DP.docs.filter(d=>normTxt2(d.origen||'').includes(k)); return L.length===1?L[0]:null; }
+function cpDoc(ref,id){ if (!DP.docs) return null; if (id) return DP.docs.find(d=>d.id===id)||null; const k=normTxt2(ref).trim(); if (!k||k.length<6) return null; const L=DP.docs.filter(d=>normTxt2(d.origen||'').includes(k)); return L.length===1?L[0]:null; }
 function compararPrecios(){ if (!DP.docs && window.docsNube) dpCargar(); modalCP(); }
 function modalCP(){ cerrar();
   if (!(PRECIOS||[]).length) return modal(`<h2 style="margin-top:0">Comparar precios</h2><div class="aviso">En ${esc(S.empresas[vista.emp].razon)} todavía no hay precios de proveedores guardados.</div><div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`);
@@ -2312,8 +2324,8 @@ function modalCP(){ cerrar();
     ${res.length?`<h3 style="margin:6px 0">Resumen por proveedor</h3><div class="tabla" style="max-height:26vh"><table class="histT"><thead><tr><th>Proveedor</th><th>Ud</th><th class="n">Más barato</th><th class="n">Media</th><th class="n">Último</th><th class="n">Veces</th></tr></thead><tbody>
       ${res.map(o=>`<tr><td><b>${esc(o.prov)}</b></td><td>${esc(o.ud)}</td><td class="n">${eur(o.min)}</td><td class="n">${eur(o.s/o.n)}</td><td class="n">${eur(o.ult.precio)}${o.ult.anio?` <span class="muted">(${o.ult.anio})</span>`:''}</td><td class="n">${o.n}</td></tr>`).join('')}</tbody></table></div>`:''}
     <h3 style="margin:10px 0 6px">Todos los precios</h3>
-    <div class="tabla" style="max-height:38vh"><table class="histT"><thead><tr><th>Proveedor · su texto</th><th>Ud</th><th>Tipo</th><th class="n">Precio</th><th>Año</th><th></th></tr></thead><tbody>
-      ${L.slice(0,300).map(x=>{ const d=cpDoc(x.ref); return `<tr><td style="white-space:normal"><b>${esc(x.prov)}</b> · ${esc(x.txt)}${x.ref?`<div class="muted" style="font-size:8.5pt">${esc(x.ref)}</div>`:''}</td><td>${esc(x.ud)}</td><td>${CP_T[x.tipo]}</td><td class="n"><b>${eur(x.precio)}</b></td><td>${x.anio||'<span class="muted">sin año</span>'}</td><td>${d?botonVer(d):''}</td></tr>`; }).join('')||'<tr><td colspan="6" class="muted">No hay precios con esa búsqueda y esos filtros.</td></tr>'}
+    <div class="tabla" style="max-height:38vh"><table class="histT"><thead><tr><th>Proveedor · su texto</th><th>Ud</th><th>Tipo</th><th class="n">Precio</th><th>Fecha</th><th></th></tr></thead><tbody>
+      ${L.slice(0,300).map(x=>{ const d=cpDoc(x.ref,x.doc); return `<tr><td style="white-space:normal"><b>${esc(x.prov)}</b> · ${esc(x.txt)}${x.ref?`<div class="muted" style="font-size:8.5pt">${esc(x.ref)}</div>`:''}</td><td>${esc(x.ud)}</td><td>${CP_T[x.tipo]}</td><td class="n"><b>${eur(x.precio)}</b></td><td>${x.fecha?x.fecha.split('-').reverse().join('/'):x.anio||'<span class="muted">sin año</span>'}${x.fra?' <span class="chip">factura</span>':''}</td><td>${d?botonVer(d):''}</td></tr>`; }).join('')||'<tr><td colspan="6" class="muted">No hay precios con esa búsqueda y esos filtros.</td></tr>'}
     </tbody></table></div>${L.length>300?'<div class="muted">Se enseñan los 300 primeros: afina con los filtros.</div>':''}`:''}
     <div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`);
   const q=$('#cpq'); if (q && !CP.q) q.focus(); }
