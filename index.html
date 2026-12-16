@@ -187,7 +187,9 @@ function instalarNube(){
           const esc = t.replace(/\s/g,'').length < 40 * pdf.numPages; if (esc) R.escaneados++;
           fila = {...fila, texto:t, paginas:pdf.numPages, escaneado:esc}; await pdf.destroy();
         } catch (e) { fila.error = String(e.message || e).slice(0, 300); R.fallos++; }
-        const {error} = await sb.from('docs_texto').upsert(fila, {onConflict:'doc_id'}); if (error) R.fallos++;
+        if (fila.texto) fila.texto = fila.texto.replace(/\u0000/g, '');   /* la base de datos no admite el carácter nulo que traen algunos PDF */
+        let {error} = await sb.from('docs_texto').upsert(fila, {onConflict:'doc_id'});
+        if (error) { R.fallos++; ({error} = await sb.from('docs_texto').upsert({doc_id:d.id, owner:UID, error:String(error.message||error).slice(0,300)}, {onConflict:'doc_id'})); }
         R.hechos++; aviso(R); } };
       await Promise.all([uno(), uno()]); return R; } };
   window.salirMultiempresa = async () => { await sb.auth.signOut(); location.reload(); };
