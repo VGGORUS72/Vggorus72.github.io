@@ -194,6 +194,10 @@ function instalarNube(){
       await Promise.all([uno(), uno()]); return R; },
     /* 16/12/2026: preparar la lista de precios para "Comparar precios" a partir de los textos leídos (lib/precios.js).
        Junta: precios de los documentos + lista del 08/12 (base_precios_0812) + precios comprobados a mano (base_precios_manual). */
+    /* 16/12/2026: guarda la lista sacada de sus presupuestos enviados (archivo que elige él) para juntarla en prepararPrecios */
+    async guardarTusPresupuestos(L){
+      const {error} = await sb.from('documentos').upsert({owner: UID, clave: 'base_precios_presupuestos', contenido: JSON.stringify(L), ts: Date.now()});
+      if (error) throw error; },
     async prepararPrecios(aviso){
       if (!window.Precios) await new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'lib/precios.js'; sc.onload = ok; sc.onerror = mal; document.head.appendChild(sc); });
       const P = window.Precios; const filas = []; let d = 0, leidos = 0;
@@ -210,8 +214,9 @@ function instalarNube(){
         const c = data.contenido; try { return typeof c === 'string' ? JSON.parse(c) : c; } catch (e) { return []; } };
       const viejas = (await leer('base_precios_0812')).map(r => [String(r[0] || '').toUpperCase(), r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], null, P.tipo(r[6]), '']);
       const manual = await leer('base_precios_manual');
+      const deTusPres = await leer('base_precios_presupuestos');
       const vistas = new Set(), todo = [];
-      for (const r of manual.concat(filas, viejas)) { const k = [String(r[0]).toUpperCase(), r[4], Number(r[5]).toFixed(2), P.sinT(r[6]).replace(/[^a-z0-9]/g, '').slice(0, 80)].join('|');
+      for (const r of manual.concat(filas, deTusPres, viejas)) { const k = [String(r[0]).toUpperCase(), r[4], Number(r[5]).toFixed(2), P.sinT(r[6]).replace(/[^a-z0-9]/g, '').slice(0, 80), r[11] === 'G' || r[11] === 'M' ? r[8] : ''].join('|');
         if (vistas.has(k)) continue; vistas.add(k); todo.push(r); }
       const {error} = await sb.from('documentos').upsert({owner: UID, clave: 'base_precios', contenido: JSON.stringify(todo), ts: Date.now()});
       if (error) throw error; return {leidos, lineas: filas.length, total: todo.length, manual: manual.length, viejas: viejas.length}; } };
