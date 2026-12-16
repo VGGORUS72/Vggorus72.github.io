@@ -1219,14 +1219,16 @@ function pDocsSubir(){
   <section class="card" style="margin-top:10px"><h2 style="margin-top:0">💶 Preparar la lista de precios</h2>
     <p style="margin:0 0 8px">Después de leer los documentos: el programa saca de cada presupuesto y factura de proveedor las líneas de precio que <b>cuadran solas</b> (cantidad × precio = importe) y prepara la lista que usa <b>Artículos y familias › Comparar precios</b>.</p>
     ${DPP.enMarcha?`<p>Preparando… <b id="dpp_prog">${DPP.r?DPP.r.leidos+' documentos · '+DPP.r.lineas+' precios':'empezando'}</b></p>`:`<button class="btn p" onclick="dpPrecios()">💶 Preparar la lista de precios</button>
-      <div style="margin-top:10px"><b>Añadir tus presupuestos enviados</b> (archivo <b>tus_presupuestos_PRUEBA.json</b> que te deja Claude en tu carpeta <b>01 AS IA – PRUEBA</b>): pulsa el botón, elige ese archivo y la lista se prepara sola.<br>
-      <label class="btn" style="margin-top:6px;display:inline-block">📂 Elegir el archivo de tus presupuestos<input type="file" accept=".json" style="display:none" onchange="dpTusPres(this.files[0])"></label></div>`}
+      <div style="margin-top:10px"><b>Añadir tus presupuestos enviados</b> (o los textos de documentos escaneados: archivos <b>.json</b> que te deja Claude en tu carpeta <b>01 AS IA – PRUEBA</b>): pulsa el botón, elige ese archivo y la lista se prepara sola.<br>
+      <label class="btn" style="margin-top:6px;display:inline-block">📂 Elegir el archivo que te ha preparado Claude<input type="file" accept=".json" style="display:none" onchange="dpTusPres(this.files[0])"></label></div>`}
     ${DPP.fin&&DPP.r?`<p style="margin-top:8px"><b>Terminado:</b> ${DPP.r.total} precios en la lista (${DPP.r.lineas} sacados de ${DPP.r.leidos} documentos). Cierra y abre el programa para usarlos.</p>`:''}
     ${DPP.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(DPP.err)}</div>`:''}</section>`:''}</main>`;
 }
 const DPP={enMarcha:false,fin:false,r:null,err:''};
 async function dpTusPres(f){ if (!f||!window.docsNube||!window.docsNube.guardarTusPresupuestos) return; DPP.err='';
   try { const L=JSON.parse(await f.text());
+    if (L&&Array.isArray(L.ocr)) { if (!window.docsNube.guardarOCR) throw new Error('falta actualizar la web');
+      const n=await window.docsNube.guardarOCR(L.ocr); alert('Textos guardados de '+n+' documentos escaneados. Ahora se prepara la lista de precios.'); dpPrecios(); return; }
     if (!Array.isArray(L)||!L.length||!L.every(r=>Array.isArray(r)&&r.length===13)) throw new Error('ese archivo no es el de tus presupuestos');
     await window.docsNube.guardarTusPresupuestos(L); }
   catch(e){ DPP.err='No se pudo añadir: '+(e.message||e)+'.'; pintar(); return; }
