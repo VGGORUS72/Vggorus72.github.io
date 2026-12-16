@@ -2284,7 +2284,7 @@ function normTxt2(s){ return String(s||'').toLowerCase().normalize('NFD').replac
 /* ---------- Comparar precios (16/12/2026): un material, todos los proveedores, de más barato a más caro ----------
    Sale de tu histórico de presupuestos de proveedor (PRECIOS). El tipo (suministro, instalación, transporte) se lee del
    texto del propio proveedor; si su texto no lo dice, sale "No lo dice" (no se supone). Líneas repetidas iguales, una vez. */
-const CP={q:'',ud:'',tipo:'',desde:'',prov:''};
+const CP={q:'',ud:'',tipo:'',desde:'',prov:'',orden:'reciente'};
 const CP_T={S:'Solo suministro',I:'Solo instalación',SI:'Suministro e instalación',D:'Desmontaje o retirada',T:'Transporte',N:'No lo dice'};
 const CP_SIN=[['pvc','vinil','lvt','biovinil','linoleo'],['pladur','yesolaminado','pyl'],['moqueta','alfombra'],['mampara','vidrio','cristal'],['luminaria','pantallaled','downlight','panelled']];
 function cpTipo(t){ const s=normTxt2(t); const su=/suministr/.test(s), ins=/instalaci|montaje|colocaci|mano de obra/.test(s), tr=/\btransporte|\bportes?\b/.test(s);
@@ -2296,7 +2296,11 @@ function cpLineas(){ const ws=normTxt2(CP.q).split(' ').filter(Boolean); if (!ws
     .filter(x=>{ const t=normTxt2(x.txt+' '+x.ref).replace(/[^a-z0-9]/g,''); return grupos.every(g=>g.some(w=>t.includes(w))); })
     .filter(x=>x.precio>0 && (!CP.ud||x.ud===CP.ud) && (!CP.tipo||x.tipo===CP.tipo) && (!CP.prov||x.prov===CP.prov) && (!CP.desde||x.anio>=Number(CP.desde)))
     .filter(x=>{ const k=[x.prov,x.ud,x.precio,normTxt2(x.txt)].join('|'); if (vist[k]) return false; vist[k]=1; return true; })
-    .sort((a,b)=>a.ud.localeCompare(b.ud)||a.precio-b.precio||b.anio-a.anio); }
+    .sort((a,b)=>{ const fa=a.fecha||String(a.anio||''), fb=b.fecha||String(b.anio||'');
+      if (CP.orden==='barato') return a.ud.localeCompare(b.ud)||a.precio-b.precio;
+      if (CP.orden==='caro') return a.ud.localeCompare(b.ud)||b.precio-a.precio;
+      if (CP.orden==='prov') return a.prov.localeCompare(b.prov)||fb.localeCompare(fa);
+      return fb.localeCompare(fa)||a.precio-b.precio; }); }
 /* su presupuesto en el almacén: solo si hay UN documento cuyo nombre lo contiene (si hay dudas, no se enseña) */
 function cpDoc(ref,id){ if (!DP.docs) return null; if (id) return DP.docs.find(d=>d.id===id)||null; const k=normTxt2(ref).trim(); if (!k||k.length<6) return null; const L=DP.docs.filter(d=>normTxt2(d.origen||'').includes(k)); return L.length===1?L[0]:null; }
 function compararPrecios(){ if (!DP.docs && window.docsNube) dpCargar(); modalCP(); }
@@ -2319,7 +2323,8 @@ function modalCP(){ cerrar();
       ${sel(CP.ud,uds.map(u=>[u,u]),'Todas las unidades','ud')}
       ${sel(CP.tipo,Object.entries(CP_T),'Todo (suministro, instalación…)','tipo')}
       ${sel(CP.prov,provs.map(p=>[p,p]),'Todos los proveedores','prov')}
-      ${sel(CP.desde,anios.map(a=>[a,'Desde '+a]),'Todos los años','desde')}</div>
+      ${sel(CP.desde,anios.map(a=>[a,'Desde '+a]),'Todos los años','desde')}
+      <select onchange="CP.orden=this.value;modalCP()">${[['reciente','Ordenar: los más recientes primero'],['barato','Ordenar: más barato a más caro'],['caro','Ordenar: más caro a más barato'],['prov','Ordenar: por proveedor']].map(o=>`<option value="${o[0]}" ${CP.orden===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
     <div class="muted" style="margin:8px 0">${L.length} precios distintos de ${provs.length} proveedores. El tipo se lee del texto del proveedor; "No lo dice" = su texto no indica si es suministro o instalación.</div>
     ${res.length?`<h3 style="margin:6px 0">Resumen por proveedor</h3><div class="tabla" style="max-height:26vh"><table class="histT"><thead><tr><th>Proveedor</th><th>Ud</th><th class="n">Más barato</th><th class="n">Media</th><th class="n">Último</th><th class="n">Veces</th></tr></thead><tbody>
       ${res.map(o=>`<tr><td><b>${esc(o.prov)}</b></td><td>${esc(o.ud)}</td><td class="n">${eur(o.min)}</td><td class="n">${eur(o.s/o.n)}</td><td class="n">${eur(o.ult.precio)}${o.ult.anio?` <span class="muted">(${o.ult.anio})</span>`:''}</td><td class="n">${o.n}</td></tr>`).join('')}</tbody></table></div>`:''}
