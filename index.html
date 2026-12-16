@@ -223,8 +223,20 @@ function instalarNube(){
       const viejas = (await leer('base_precios_0812')).map(r => [String(r[0] || '').toUpperCase(), r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], null, P.tipo(r[6]), '']);
       const manual = await leer('base_precios_manual');
       const deTusPres = await leer('base_precios_presupuestos');
+      /* 16/12/2026, quitar repetidos: (1) de tus presupuestos, una sola vez por presupuesto la misma partida al mismo coste (la versión más reciente);
+         (2) de la lista vieja del 08/12, fuera lo que ya sale de un documento del proveedor con el mismo precio y el mismo texto. */
+      const nrm = t => P.sinT(String(t || '')).replace(/[^a-z0-9]/g, '');
+      const vp = new Set();
+      const tusPres = deTusPres.slice().sort((a, b) => String(b[12] || '').localeCompare(String(a[12] || ''))).filter(r => {
+        const m = String(r[8] || '').match(/Tu presupuesto (\d{5})/);
+        const k = [m ? m[1] : '', String(r[0]).toUpperCase(), String(r[4] || '').toLowerCase(), Number(r[5]).toFixed(2), nrm(r[6]).slice(0, 40)].join('|');
+        if (vp.has(k)) return false; vp.add(k); return true; });
+      const porPrecio = new Map();
+      for (const r of manual.concat(filas)) { const k = String(r[0]).toUpperCase() + '|' + Number(r[5]).toFixed(2); if (!porPrecio.has(k)) porPrecio.set(k, []); porPrecio.get(k).push(r); }
+      const viejas2 = viejas.filter(v => { const L = porPrecio.get(String(v[0]).toUpperCase() + '|' + Number(v[5]).toFixed(2)) || []; const tv = nrm(v[6]);
+        return !L.some(f => { const tf = nrm(f[6]); return tf.slice(0, 40) === tv.slice(0, 40) || (String(f[4] || '').toLowerCase() === String(v[4] || '').toLowerCase() && tv.length >= 10 && tf.includes(tv)); }); });
       const vistas = new Set(), todo = [];
-      for (const r of manual.concat(filas, deTusPres, viejas)) { const k = [String(r[0]).toUpperCase(), r[4], Number(r[5]).toFixed(2), P.sinT(r[6]).replace(/[^a-z0-9]/g, '').slice(0, 80), r[11] === 'G' || r[11] === 'M' ? r[8] : ''].join('|');
+      for (const r of manual.concat(filas, tusPres, viejas2)) { const k = [String(r[0]).toUpperCase(), r[4], Number(r[5]).toFixed(2), P.sinT(r[6]).replace(/[^a-z0-9]/g, '').slice(0, 80), r[11] === 'G' || r[11] === 'M' ? r[8] : ''].join('|');
         if (vistas.has(k)) continue; vistas.add(k); todo.push(r); }
       const {error} = await sb.from('documentos').upsert({owner: UID, clave: 'base_precios', contenido: JSON.stringify(todo), ts: Date.now()});
       if (error) throw error; return {leidos, lineas: filas.length, total: todo.length, manual: manual.length, viejas: viejas.length}; } };
