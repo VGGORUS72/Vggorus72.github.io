@@ -171,7 +171,25 @@ function instalarNube(){
     async lista(){ let out=[], d=0; for(;;){ const {data, error} = await sb.from('docs_proveedor').select('*').order('id').range(d, d+999);
       if (error) throw error; out = out.concat(data||[]); if (!data || data.length < 1000) return out; d += 1000; } },
     async obra(id, obra){ const {error} = await sb.from('docs_proveedor').update({obra}).eq('id', id); if (error) throw error; },
-    async url(ruta){ const {data, error} = await sb.storage.from('proveedores').createSignedUrl(ruta, 600); if (error) throw error; return data.signedUrl; } };
+    async url(ruta){ const {data, error} = await sb.storage.from('proveedores').createSignedUrl(ruta, 600); if (error) throw error; return data.signedUrl; },
+    /* 16/12/2026: leer el texto de cada PDF del almacén (aquí, en tu navegador) y guardarlo en docs_texto para sacar los precios */
+    async leidos(){ let out=[], d=0; for(;;){ const {data, error} = await sb.from('docs_texto').select('doc_id').order('doc_id').range(d, d+999);
+      if (error) throw error; out = out.concat((data||[]).map(r=>r.doc_id)); if (!data || data.length < 1000) return out; d += 1000; } },
+    async leerTodo(aviso){ const docs = await this.lista(); const ya = new Set(await this.leidos());
+      const L = docs.filter(d => /\.pdf$/i.test(d.archivo||'') && !ya.has(d.id));
+      const pdfjs = await import('./lib/pdfjs/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
+      const R = {total:L.length, hechos:0, escaneados:0, fallos:0}; aviso(R); let i = 0;
+      const uno = async () => { while (i < L.length) { const d = L[i++]; let fila = {doc_id:d.id, owner:UID};
+        try { const u = await this.url(d.archivo); const buf = await (await fetch(u)).arrayBuffer();
+          const pdf = await pdfjs.getDocument({data:buf}).promise; let t = '';
+          for (let n = 1; n <= pdf.numPages; n++) { const c = await (await pdf.getPage(n)).getTextContent();
+            t += c.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n\f\n'; }
+          const esc = t.replace(/\s/g,'').length < 40 * pdf.numPages; if (esc) R.escaneados++;
+          fila = {...fila, texto:t, paginas:pdf.numPages, escaneado:esc}; await pdf.destroy();
+        } catch (e) { fila.error = String(e.message || e).slice(0, 300); R.fallos++; }
+        const {error} = await sb.from('docs_texto').upsert(fila, {onConflict:'doc_id'}); if (error) R.fallos++;
+        R.hechos++; aviso(R); } };
+      await Promise.all([uno(), uno()]); return R; } };
   window.salirMultiempresa = async () => { await sb.auth.signOut(); location.reload(); };
 }
 

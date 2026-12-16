@@ -1210,8 +1210,18 @@ function pDocsSubir(){
   ${S?`<p style="margin-top:10px"><b>${S.lista.length}</b> documentos para subir (${Math.round(S.lista.reduce((a,c)=>a+c.bytes,0)/1048576)} MB) · ${S.yaEstaban} ya estaban arriba · ${S.fuera.length} se quedan fuera.</p>
     ${S.enMarcha?`<p>Subiendo… <b id="dp_prog">${S.hechos+S.fallos.length} de ${S.lista.length}</b>. No cierres esta pestaña.</p>`:S.fin?`<p><b>Terminado:</b> ${S.hechos} subidos${S.fallos.length?`, <span style="color:#C0392B">${S.fallos.length} con error</span>`:''}.</p>`:`<button class="btn" onclick="dpSubir()" ${S.lista.length?'':'disabled'}>⬆ Subir ${S.lista.length} documentos</button>`}
     ${S.fallos.length?`<details style="margin-top:8px"><summary>Ver errores</summary><div class="muted" style="font-size:12px">${S.fallos.map(esc).join('<br>')}</div></details>`:''}
-    <details style="margin-top:8px"><summary>Ver los que se quedan fuera (${S.fuera.length})</summary><div class="muted" style="font-size:12px">${S.fuera.map(esc).join('<br>')}</div></details>`:''}</section>`:''}</main>`;
+    <details style="margin-top:8px"><summary>Ver los que se quedan fuera (${S.fuera.length})</summary><div class="muted" style="font-size:12px">${S.fuera.map(esc).join('<br>')}</div></details>`:''}</section>`:''}
+  ${web?`<section class="card" style="margin-top:10px"><h2 style="margin-top:0">📖 Leer los documentos (para los precios)</h2>
+    <p style="margin:0 0 8px">El programa abre <b>cada PDF del almacén</b>, lee su texto y lo guarda, para que Claude saque los precios de todos los presupuestos y facturas de proveedores. Solo lee los que aún no ha leído: si lo cortas, al volver a pulsar sigue donde iba. Hazlo desde el ordenador y no cierres la pestaña mientras lee.</p>
+    ${DPL.enMarcha?`<p>Leyendo… <b id="dpl_prog">${DPL.r?DPL.r.hechos+' de '+DPL.r.total:'preparando'}</b></p>`:`<button class="btn p" onclick="dpLeer()">📖 Leer los documentos del almacén</button>`}
+    ${DPL.fin&&DPL.r?`<p style="margin-top:8px"><b>Terminado:</b> ${DPL.r.hechos} leídos${DPL.r.escaneados?` · ${DPL.r.escaneados} escaneados (sin texto: los paso yo a texto)`:''}${DPL.r.fallos?` · <span style="color:#C0392B">${DPL.r.fallos} con error</span>`:''}.</p>`:''}
+    ${DPL.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(DPL.err)}</div>`:''}</section>`:''}</main>`;
 }
+const DPL={enMarcha:false,fin:false,r:null,err:''};
+async function dpLeer(){ if (DPL.enMarcha||!window.docsNube||!window.docsNube.leerTodo) return; DPL.enMarcha=true; DPL.fin=false; DPL.err=''; pintar();
+  try { await window.docsNube.leerTodo(r=>{ DPL.r=Object.assign({},r); const el=document.getElementById('dpl_prog'); if (el) el.textContent=r.hechos+' de '+r.total; }); DPL.fin=true; }
+  catch(e){ DPL.err='No se pudo terminar: '+(e.message||e)+'. Vuelve a pulsar: sigue donde iba.'; }
+  DPL.enMarcha=false; pintar(); }
 const DP_CLI=['Clientes · documentos recibidos','Acronem · presupuestos y facturas emitidas'], DP_OCULTO=['Sin identificar (archivo)'];
 function pDocsProv(modo){ modo=modo||'prov'; const esCli=modo==='cli', tit=esCli?'Documentos de clientes':'Documentos de proveedores', quien=esCli?'Cliente':'Proveedor';
   const web=!!window.docsNube;
