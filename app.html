@@ -2419,7 +2419,7 @@ function verArt(cod){ const a=arts().find(x=>x.cod===cod); if(!a) return; cerrar
    <div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn p" onclick="grabarArt('${a.cod}')">Guardar artículo</button></div>`); }
 function grabarArt(cod){ artEd()[cod]={corta:$('#ar_c').value.trim(), fam:$('#ar_f').value, ud:$('#ar_u').value, cerrado:$('#ar_m').value==='1', larga:$('#ar_l').value, extra:$('#ar_x').value.trim()}; guardar(); cerrar(); vista.toast='Artículo '+cod+' guardado.'; pintar(); }
 /* ---------- Contabilidad (cierre virtual: el resultado de cada año se calcula, no hay asientos de regularización) ---------- */
-const CV = {tab:'sumas', anio:2026, cta:'', q:'', grupo:'', pag:1, nivel:10, hasta:'', ceros:false, modo:'reg'};
+const CV = {tab:'sumas', anio:2026, cta:'', q:'', grupo:'', pag:1, nivel:10, hasta:'', ceros:false, modo:'reg', exq:'', exDe:'', exA:''};
 const MODOS={reg:'Antes de la regularización', cierre:'Antes del cierre', despues:'Después del cierre'};
 let _co=null;
 const _cos={};
@@ -2444,6 +2444,19 @@ function nomCta(c){ const K=CO().cuentas; return K[c] || K[c.slice(0,4).trim()] 
 function anioDe(f){ return +f.slice(0,4); }
 function fechaCorta(f){ if (!f||!esF(f)) return f?esc(f):''; const [y,m,d]=String(f).slice(0,10).split('-'); return `${d}/${m}/${y.slice(2)}`; }
 const esPyG = c => c[0]==='6' || c[0]==='7';
+/* Extracto de una subcuenta entre dos fechas (como Datisa): saldo anterior = todo lo anterior a "desde"
+   (en 6 y 7 solo desde el 1 de enero de ese año, porque cada año empiezan a cero) */
+function exFechas(){ const Y=CV.anio; return [CV.exDe || Y+'-01-01', CV.exA || CV.hasta || Y+'-12-31']; }
+function extracto(c){ const C=CO(); const [de,a]=exFechas(); const ini=de.slice(0,4)+'-01-01'; let ant=0; const rows=[];
+  for (const x of C.asientos){ const f=String(x[1]).slice(0,10); for (const [cc,v] of x[4]) if (cc===c){
+    if (f<de){ if (!esPyG(c) || f>=ini) ant+=v; } else if (f<=a) rows.push([x,v]); } }
+  rows.sort((p,q)=>String(p[0][1]).localeCompare(String(q[0][1]))||String(p[0][0]).localeCompare(String(q[0][0])));
+  return {ant, rows, de, a}; }
+/* subcuentas que coinciden con lo escrito: número, nombre del cliente, proveedor o cuenta */
+function exBuscar(q){ const C=CO(); q=String(q||'').trim().toLowerCase(); if (!q) return [];
+  const usadas=[...new Set(C.asientos.flatMap(a=>a[4].map(l=>l[0])))];
+  const nq=q.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  return usadas.filter(c=>c.startsWith(q) || nomCta(c).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(nq)).sort().slice(0,80); }
 /* saldos por subcuenta hasta un año: saldo anterior, debe y haber del año (6 y 7 solo el año; el resultado de años anteriores va a la 129) */
 function sumasSaldos(Y, hasta, modo){
   const R={}; const r = c => R[c] || (R[c]={c, ant:0, d:0, h:0});
@@ -2511,17 +2524,17 @@ function imprimirConta(){
     const td=L.reduce((t,a)=>t+a[4].reduce((u,l)=>u+(l[1]>0?l[1]:0),0),0);
     const filas=L.map(a=>a[4].map((l,i)=>`<tr ${i===0?'style="border-top:1.5px solid #555"':''}><td>${i===0?a[0]:''}</td><td>${i===0?fechaCorta(a[1]):''}</td><td>${l[0]}</td><td>${esc(nomCta(l[0]))}</td><td>${i===0?esc(a[2]):''}</td><td class="n">${l[1]>0?eur(l[1]):''}</td><td class="n">${l[1]<0?eur(-l[1]):''}</td></tr>`).join('')).join('')+`<tr class="t"><td colspan="5">Totales · ${L.length} asientos</td><td class="n">${eur(td)}</td><td class="n">${eur(td)}</td></tr>`;
     return imprimir(`Libro diario ${Y}`, `${hastaTxt()}${CV.q?' · filtro: '+CV.q:''}`, tb('<th>Asiento</th><th>Fecha</th><th>Cuenta</th><th>Nombre</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th>',filas), true); }
-  if (CV.tab==='mayor'){ const c=CV.cta||'4300000001'; let ant=0, rows=[];
-    for (const a of C.asientos){ const y=anioDe(a[1]); if (CV.hasta&&a[1]>CV.hasta) continue; for (const [cc,v] of a[4]) if (cc===c){ if (y<Y){ if(!esPyG(c)) ant+=v; } else if (y===Y) rows.push([a,v]); } }
-    let sal=ant; const filas=`<tr class="g"><td colspan="5">Saldo anterior</td><td class="n">${eur(ant)}</td></tr>`+rows.map(([a,v])=>{ sal+=v; return `<tr><td>${a[0]}</td><td>${fechaCorta(a[1])}</td><td>${esc(a[2])}</td><td class="n">${v>0?eur(v):''}</td><td class="n">${v<0?eur(-v):''}</td><td class="n">${eur(sal)}</td></tr>`; }).join('');
-    return imprimir(`Mayor ${c} · ${nomCta(c)}`, `Ejercicio ${Y} · ${hastaTxt()}`, tb('<th>Asiento</th><th>Fecha</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th><th class="n">Saldo</th>',filas), false); }
+  if (CV.tab==='mayor'){ const c=CV.cta; if (!c){ alert('Elige primero una subcuenta.'); return; } const E=extracto(c);
+    let sal=E.ant; const filas=`<tr class="g"><td colspan="5">Saldo anterior al ${fecha(E.de)}</td><td class="n">${eur(E.ant)}</td></tr>`+E.rows.map(([a,v])=>{ sal+=v; return `<tr><td>${esc(a[0])}</td><td>${fechaCorta(a[1])}</td><td>${esc(a[2])}</td><td class="n">${v>0?eur(v):''}</td><td class="n">${v<0?eur(-v):''}</td><td class="n">${eur(sal)}</td></tr>`; }).join('')
+      +`<tr class="t"><td colspan="3">Totales del periodo</td><td class="n">${eur(E.rows.reduce((t,[a,v])=>t+(v>0?v:0),0))}</td><td class="n">${eur(E.rows.reduce((t,[a,v])=>t+(v<0?-v:0),0))}</td><td class="n">${eur(sal)}</td></tr>`;
+    return imprimir(`Extracto ${c} · ${nomCta(c)}`, `Del ${fecha(E.de)} al ${fecha(E.a)}`, tb('<th>Asiento</th><th>Fecha</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th><th class="n">Saldo</th>',filas), false); }
   window.print();
 }
 function pConta(){
   const C=CO();
   if (!C) return `<main>${barraEmpresas()}<h1>Contabilidad · ${esc(S.empresas[vista.emp].razon)}</h1><div class="aviso">Aún no hay contabilidad cargada de esta empresa. Cuando me pases su DIARIO y sus CTAS de Datisa, se carga igual que AS.</div></main>`;
   const anios=[...new Set(C.asientos.map(a=>anioDe(a[1])))].sort();
-  const tabs=[['sumas','Sumas y saldos'],['diario','Diario'],['mayor','Mayor'],['balance','Balance'],['pyg','Pérdidas y ganancias'],['compro','Comprobaciones']];
+  const tabs=[['sumas','Sumas y saldos'],['diario','Diario'],['mayor','Mayor y extractos'],['balance','Balance'],['pyg','Pérdidas y ganancias'],['compro','Comprobaciones']];
   const cab = `<main>${barraEmpresas()}<div class="barra"><h1>Contabilidad · ${esc(S.empresas[vista.emp].razon)}</h1>
     <span class="barra" style="gap:8px"><label class="muted">Ejercicio <select onchange="CV.anio=+this.value;CV.pag=1;CV.hasta='';pintar()">${anios.map(y=>`<option ${y===CV.anio?'selected':''}>${y}</option>`).join('')}</select></label>
     <label class="muted">Hasta fecha <input type="date" value="${CV.hasta}" min="${CV.anio}-01-01" max="${CV.anio}-12-31" onchange="CV.hasta=this.value;pintar()" style="min-height:32px"></label>
@@ -2567,18 +2580,23 @@ function pConta(){
       ${L.length>vis.length?`<button class="btn" style="margin-top:8px" onclick="CV.pag++;pintar()">Ver 100 asientos más (quedan ${L.length-vis.length})</button>`:''}</section>`;
   }
   if (CV.tab==='mayor'){
-    const usadas=[...new Set(C.asientos.flatMap(a=>a[4].map(l=>l[0])))].sort();
-    const c=CV.cta||'4300000001';
-    let ant=0, rows=[];
-    for (const a of C.asientos){ const y=anioDe(a[1]); if (CV.hasta&&a[1]>CV.hasta) continue; for (const [cc,v] of a[4]) if (cc===c){ if (y<Y){ if(!esPyG(c)) ant+=v; } else if (y===Y) rows.push([a,v]); } }
-    let sal=ant; const tr=rows.map(([a,v])=>{ sal+=v; return `<tr><td>${a[0]}</td><td>${fechaCorta(a[1])}</td><td>${esc(a[2])}</td><td class="n">${v>0?eur(v):''}</td><td class="n">${v<0?eur(-v):''}</td><td class="n">${eur(sal)}</td></tr>`; }).join('');
-    const d=rows.reduce((t,[a,v])=>t+(v>0?v:0),0), h=rows.reduce((t,[a,v])=>t+(v<0?-v:0),0);
-    cuerpo = `<section class="card"><div class="barra"><h2>Mayor ${Y}</h2>
-      <input list="ctas" value="${c}" onchange="CV.cta=this.value.slice(0,10);pintar()" style="min-width:360px" placeholder="Subcuenta"><datalist id="ctas">${usadas.map(u=>`<option value="${u} ${esc(nomCta(u))}">`).join('')}</datalist></div>
-      <h2 style="margin:6px 0">${c} · ${esc(nomCta(c))}</h2>
+    const c=CV.cta||'', E=c?extracto(c):null, res=exBuscar(CV.exq), [de,a]=exFechas();
+    let sal=E?E.ant:0; const tr=E?E.rows.map(([x,v])=>{ sal+=v; return `<tr><td>${esc(x[0])}</td><td>${fechaCorta(x[1])}</td><td>${esc(x[2])}</td><td class="n">${v>0?eur(v):''}</td><td class="n">${v<0?eur(-v):''}</td><td class="n" style="${sal<-0.004?'color:#C00000':''}">${eur(sal)}</td></tr>`; }).join(''):'';
+    const d=E?E.rows.reduce((t,[x,v])=>t+(v>0?v:0),0):0, h=E?E.rows.reduce((t,[x,v])=>t+(v<0?-v:0),0):0;
+    const foco="const i=document.getElementById('exq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}";
+    cuerpo = `<section class="card" style="margin-bottom:10px"><h2 style="margin-top:0">Mayor y extractos</h2>
+      <div class="muted">Escribe el nombre de un cliente o proveedor, o el número de una cuenta (por ejemplo 430, 400, 572 o 6290000001), elige la subcuenta y pon las fechas.</div>
+      <div class="barra" style="gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+        <label class="muted" style="flex:1;min-width:240px">Buscar cliente, proveedor o cuenta<br><input id="exq" value="${esc(CV.exq)}" placeholder="Ej.: Realia, Manu, 430, 572…" style="width:100%;font-size:16px;min-height:40px" oninput="CV.exq=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();${foco}},300)"></label>
+        <label class="muted">Desde<br><input type="date" value="${de}" onchange="CV.exDe=this.value;pintar()" style="min-height:40px"></label>
+        <label class="muted">Hasta<br><input type="date" value="${a}" onchange="CV.exA=this.value;pintar()" style="min-height:40px"></label>
+        <button class="btn" onclick="CV.exDe='';CV.exA='';pintar()">Año ${Y} entero</button></div>
+      ${CV.exq.trim()?`<div class="tabla" style="max-height:260px;margin-top:8px"><table><thead><tr><th>Subcuenta</th><th>Nombre</th></tr></thead><tbody>${res.length?res.map(u=>`<tr class="click" ${u===c?'style="background:var(--lt);font-weight:700"':''} onclick="CV.cta='${u}';pintar()"><td>${u}</td><td>${esc(nomCta(u))}</td></tr>`).join(''):'<tr><td colspan="2" class="muted">No hay ninguna cuenta con movimientos que coincida.</td></tr>'}</tbody></table></div><div class="muted">${res.length===80?'Salen las 80 primeras: escribe algo más para acotar. ':''}Pulsa una fila para ver su extracto.</div>`:''}
+    </section>
+    ${E?`<section class="card"><h2 style="margin:0 0 6px">${c} · ${esc(nomCta(c))}</h2><div class="muted">Del ${fecha(de)} al ${fecha(a)} · ${E.rows.length} movimientos. Saldo positivo = deudor, negativo = acreedor.</div>
       <div class="tabla" style="max-height:calc(100vh - 360px)"><table><thead><tr><th>Asiento</th><th>Fecha</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th><th class="n">Saldo</th></tr>
-      <tr style="background:var(--lt);font-weight:700"><td colspan="5">Saldo anterior a ${Y}</td><td class="n">${eur(ant)}</td></tr></thead><tbody>${tr||'<tr><td colspan="6" class="muted">Sin movimientos este año.</td></tr>'}</tbody>
-      <tfoot><tr style="background:var(--hd);color:#fff;font-weight:700"><td colspan="3">Totales ${Y}</td><td class="n">${eur(d)}</td><td class="n">${eur(h)}</td><td class="n">${eur(sal)}</td></tr></tfoot></table></div></section>`;
+      <tr style="background:var(--lt);font-weight:700"><td colspan="5">Saldo anterior al ${fecha(de)}</td><td class="n">${eur(E.ant)}</td></tr></thead><tbody>${tr||'<tr><td colspan="6" class="muted">Sin movimientos entre esas fechas.</td></tr>'}</tbody>
+      <tfoot><tr style="background:var(--hd);color:#fff;font-weight:700"><td colspan="3">Totales del periodo</td><td class="n">${eur(d)}</td><td class="n">${eur(h)}</td><td class="n">${eur(sal)}</td></tr></tfoot></table></div></section>`:`<section class="card"><div class="muted">Busca y elige una subcuenta para ver su extracto.</div></section>`}`;
   }
   if (CV.tab==='pyg' || CV.tab==='balance'){
     const L=sumasSaldos(Y);
