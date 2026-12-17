@@ -165,7 +165,9 @@ function instalarNube(){
        posterior a la que se cargó, se avisa y se recarga en vez de guardar encima. */
     doc(clave){ return { async set(v){
       const {data: act} = await sb.from('documentos').select('ts').eq('clave', clave).maybeSingle();
-      if (act && conocido[clave] != null && Number(act.ts) > conocido[clave]) {
+      /* 17/12/2026: si este aparato aún no ha leído la nube (arranque con copia local), NUNCA guarda encima */
+      if (act && conocido[clave] == null) throw new Error('aún no se ha leído la nube: no se guarda');
+      if (act && Number(act.ts) > conocido[clave]) {
         if (!window._avisoRecarga) { window._avisoRecarga = true; alert('Hay cambios más nuevos guardados desde otro aparato o por Claude. El programa se va a recargar para no perderlos. Si acabas de cambiar algo, repítelo después de recargar.'); location.reload(); }
         throw new Error('versión antigua: se recarga'); }
       const ts = v.ts || Date.now();
