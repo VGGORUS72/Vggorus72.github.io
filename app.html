@@ -418,6 +418,8 @@ function aprobada(o){ const a=String(o.acepta||'').trim(); if (/^no\b/i.test(a) 
 /* Cortesía: trabajo hecho sin cobrar (aceptación NO o sin importe) pero con coste. El coste SÍ cuenta (es pérdida real) y queda "a recuperar" en próximas obras del cliente. */
 function cortesia(o){ return !aprobada(o) && !anulada(o) && !!(o.inicio||o.final) && (o.coste||0)>0; }
 function cuenta(o){ return aprobada(o) || cortesia(o); }
+/* rentabilidad: toda obra aceptada o hecha cuenta, esté o no facturada o terminada (17/12/2026) */
+function rentable(o){ const a=String(o.acepta||'').trim(); if (/^no\b/i.test(a) || anulada(o)) return false; return esF(o.acepta) || !!(o.inicio||o.final||o.fra||o.fact) || cortesia(o); }
 function aRecuperar(cli){ return (D().obras||[]).filter(o=>cortesia(o) && !o.recuperado && (!cli || (o.cliente||'').trim().toLowerCase()===String(cli).trim().toLowerCase())); }
 /* Clientes a los que no se vuelve a presupuestar (motivo en la ficha del cliente) */
 function noAtender(cli){ const L=D().noAtender||{}; const k=Object.keys(L).find(x=>x.trim().toLowerCase()===String(cli||'').trim().toLowerCase()); return k?L[k]:null; }
@@ -573,11 +575,11 @@ function pCostes(){
   const L=ob.filter(o=>(!qn || normT([o.nPresup,o.cliente,o.direccion,o.descripcion].join(' ')).toLowerCase().includes(qn)) && (PX.anio==='todos'||anioObra(o)==PX.anio) && (!PX.cli||o.cliente===PX.cli)
      && (PX.est==='todas' || (PX.est==='curso'? !o.final : PX.est==='term'? !!o.final : PX.est==='desv'? (costeReal(o)>0 && costeReal(o)>(o.coste||0)+0.01) : true)));
   const filas=L.map(o=>{ const cr=costeReal(o), cu=o.coste||0, b=(o.presup||0)-cu, m=cu?b/cu:null, dv=cr?cr-(o.coste||0):null;
-    return `<tr class="click" onclick="verCostes('${o.id}')" style="${cuenta(o)?'':'color:#8A9A9C'}" title="${cortesia(o)?'Cortesía: coste sin cobrar, a recuperar':cuenta(o)?'':'Sin aprobar: no suma en los totales'}"><td>${esc(o.nPresup||'')}</td><td>${esc(o.cliente||'')}</td><td style="white-space:normal;min-width:180px">${esc(o.descripcion||'')}</td><td class="muted">${esc(estado(o).t)}</td>
+    return `<tr class="click" onclick="verCostes('${o.id}')" style="${rentable(o)?'':'color:#8A9A9C'}" title="${cortesia(o)?'Cortesía: coste sin cobrar, a recuperar':rentable(o)?'':'Sin aprobar: no suma en los totales'}"><td>${esc(o.nPresup||'')}</td><td>${esc(o.cliente||'')}</td><td style="white-space:normal;min-width:180px">${esc(o.descripcion||'')}</td><td class="muted">${esc(estado(o).t)}</td>
       <td class="n">${eur(o.presup)}</td><td class="n">${eur(o.coste)}</td><td class="n">${cr?eur(cr):'<span class="muted">—</span>'}</td>
       <td class="n" style="${dv>0.01?'color:#C00000;font-weight:700':dv<-0.01?'color:#1E7B34':''}">${dv==null?'':eur(dv)}</td>
       <td class="n">${eur(b)}</td><td class="n" style="font-weight:700;color:${colorMarg(m)}">${m==null?'':Math.round(m*100)+' %'}</td></tr>`; }).join('');
-  const LA=L.filter(cuenta); const tP=sumA(LA,o=>o.presup), tC=sumA(LA,o=>o.coste), tR=sumA(LA,o=>costeReal(o)), tB=tP-tC;
+  const LA=L.filter(rentable); const tP=sumA(LA,o=>o.presup), tC=sumA(LA,o=>o.coste), tR=sumA(LA,o=>costeReal(o)), tB=tP-tC;
   const nDes=L.filter(o=>costeReal(o)>(o.coste||0)+0.01).length;
   const pest=`<div class="barra" style="gap:6px;margin-bottom:8px"><button class="btn ${PX.ct!=='v'?'p':''}" onclick="PX.ct='';pintar()">Por obra</button><button class="btn ${PX.ct==='v'?'p':''}" onclick="PX.ct='v';pintar()">Facturas de proveedor → obra</button></div>`;
   if (PX.ct==='v') return `<main>${barraEmpresas()}<h1>Costes por obra · vincular facturas de proveedor</h1>${pest}${pVincular()}</main>`;
@@ -995,7 +997,7 @@ function pRentab(){
   const tabs=[['cli','Por cliente'],['anio','Por año'],['pyg','Cuenta de resultados por meses']];
   let c='';
   if (PX.rtab!=='pyg'){
-    const ob=(D().obras||[]).filter(o=>(o.presup||o.coste) && o.final && cuenta(o));
+    const ob=(D().obras||[]).filter(o=>(o.presup||o.coste) && rentable(o) && (PX.rest==='term'?!!o.final:PX.rest==='curso'?!o.final:true));
     { 
       const anios=[...new Set(ob.map(anioObra).filter(Boolean))].sort().reverse();
       const base=PX.rtab==='cli'?ob.filter(o=>PX.anio==='todos'||anioObra(o)==PX.anio):ob;
@@ -1003,9 +1005,10 @@ function pRentab(){
       const R=Object.values(G).sort((a,b)=>PX.rtab==='cli'?(b.p-b.c)-(a.p-a.c):b.k.localeCompare(a.k)); const T=R.reduce((t,g)=>({n:t.n+g.n,p:t.p+g.p,c:t.c+g.c}),{n:0,p:0,c:0});
       const fila=(g,st='')=>{ const b=g.p-g.c, m=g.c?b/g.c:null; return `<tr style="${st}"><td>${esc(g.k)}</td><td class="n">${g.n}</td><td class="n">${eur(g.p)}</td><td class="n">${eur(g.c)}</td><td class="n">${eur(b)}</td><td class="n" style="font-weight:700;color:${colorMarg(m)}">${m==null?'':Math.round(m*100)+' %'}</td><td class="n">${T.p-T.c?Math.round(b/(T.p-T.c)*100)+' %':''}</td></tr>`; };
       c=`${PX.rtab==='cli'?`<div class="barra" style="margin-bottom:8px"><label class="muted">Año <select onchange="PX.anio=this.value;pintar()"><option value="todos">Todos</option>${anios.map(a=>`<option ${a==PX.anio?'selected':''}>${a}</option>`).join('')}</select></label></div>`:''}
+        <div class="barra" style="margin-bottom:8px"><label class="muted">Obras <select onchange="PX.rest=this.value;pintar()">${[['todas','Todas las aceptadas (facturadas o no)'],['term','Solo terminadas'],['curso','Solo sin terminar']].map(x=>`<option value="${x[0]}" ${(PX.rest||'todas')===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></label></div>
         <div class="tabla"><table><thead><tr><th>${PX.rtab==='cli'?'Cliente':'Año'}</th><th class="n">Obras</th><th class="n">Importe</th><th class="n">Coste</th><th class="n">Bnef</th><th class="n">% Marg</th><th class="n">Peso en el bnef</th></tr></thead>
         <tbody>${R.map(g=>fila(g)).join('')}${fila(Object.assign({k:'Total'},T),'font-weight:700;background:var(--lt)')}</tbody></table></div>
-        <div class="muted" style="margin-top:6px">Obras terminadas del control de obra (con fecha final). Coste real si lo has apuntado en Costes por obra; si no, el presupuestado. Margen sobre coste, como en tus presupuestos.</div>`;
+        <div class="muted" style="margin-top:6px">Importe y coste del control de obra. Cuentan todas las obras aceptadas o hechas, estén facturadas o no y terminadas o no (puedes acotar arriba). Margen sobre coste, como en tus presupuestos.</div>`;
     }
   } else {
     if (!CO()) return sinConta('Rentabilidad');
