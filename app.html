@@ -2559,8 +2559,8 @@ const esPyG = c => c[0]==='6' || c[0]==='7';
    (en 6 y 7 solo desde el 1 de enero de ese año, porque cada año empiezan a cero) */
 function exFechas(){ const Y=CV.anio; return [CV.exDe || Y+'-01-01', CV.exA || CV.hasta || Y+'-12-31']; }
 function extracto(c){ const C=CO(); const [de,a]=exFechas(); const ini=de.slice(0,4)+'-01-01'; let ant=0; const rows=[];
-  for (const x of C.asientos){ const f=String(x[1]).slice(0,10); for (const [cc,v] of x[4]) if (cc===c){
-    if (f<de){ if (!esPyG(c) || f>=ini) ant+=v; } else if (f<=a) rows.push([x,v]); } }
+  for (const x of C.asientos){ const f=String(x[1]).slice(0,10); x[4].forEach(([cc,v],i)=>{ if (cc!==c) return;
+    if (f<de){ if (!esPyG(c) || f>=ini) ant+=v; } else if (f<=a) rows.push([x,v,i]); }); }
   rows.sort((p,q)=>String(p[0][1]).localeCompare(String(q[0][1]))||String(p[0][0]).localeCompare(String(q[0][0])));
   return {ant, rows, de, a}; }
 /* 17/12/2026: desde un extracto se abre el asiento; desde el asiento se salta al extracto de cualquiera de sus cuentas, y se puede volver atrás */
@@ -2571,6 +2571,14 @@ function verAsiento(n){ const a=CO().asientos.find(x=>String(x[0])===String(n));
     <tfoot><tr style="background:var(--lt);font-weight:700"><td colspan="2">Totales</td><td class="n">${eur(d)}</td><td class="n">${eur(h)}</td></tr></tfoot></table></div>
     <div class="barra" style="justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap">${ed?`<button class="btn" onclick="cerrar();editorAsiento('${a[0]}')">✎ Cambiar</button>`:''}<button class="btn" onclick="cerrar();editorAsiento('${a[0]}',true)">⧉ Duplicar</button><button class="btn p" onclick="cerrar()">Cerrar</button></div>
     ${ed?'':'<div class="muted" style="margin-top:6px">Asiento de Datisa: se consulta, no se cambia (durante el paralelo manda Datisa).</div>'}`); }
+/* 17/12/2026: punteo de movimientos (como en Datisa) y búsqueda por importe */
+function punteos(c){ const P=D().punteo=D().punteo||{}; return P[c]=P[c]||{}; }
+function clavePunteo(x,i){ return String(x[0])+'#'+i; }
+function puntear(c,k,ev){ if (ev) ev.stopPropagation(); const P=punteos(c); if (P[k]) delete P[k]; else P[k]=new Date().toISOString().slice(0,10); guardar(); pintar(); }
+function puntearVisibles(c,si){ const P=punteos(c); (window._exVis||[]).forEach(k=>{ if (si) P[k]=P[k]||new Date().toISOString().slice(0,10); else delete P[k]; }); guardar(); pintar(); }
+function numImporte(q){ q=String(q||'').trim().replace(/[€\s]/g,''); if (!q) return null; if (!/^-?[\d.,]+$/.test(q)) return NaN;
+  const dec=/[.,]\d{1,2}$/.test(q); const n=+(dec?q.replace(/[.,](?=\d{3}(\D|$))/g,'').replace(',','.'):q.replace(/[.,]/g,'')); return {n:Math.abs(n), dec}; }
+function casaImporte(v,I){ if (!I) return true; if (isNaN(I.n)) return false; const a=Math.abs(v); return I.dec ? Math.abs(a-I.n)<0.005 : Math.floor(a+0.0000001)===I.n; }
 function irCuenta(c){ cerrar(); if (CV.tab==='mayor' && CV.cta && CV.cta!==c){ CV.exHist=CV.exHist||[]; CV.exHist.push({cta:CV.cta, exq:CV.exq}); } CV.tab='mayor'; CV.cta=c; CV.exq=c; pintar(); }
 function volverCuenta(){ const x=(CV.exHist||[]).pop(); if (!x) return; CV.cta=x.cta; CV.exq=x.exq; pintar(); }
 /* subcuentas que coinciden con lo escrito: número, nombre del cliente, proveedor o cuenta */
@@ -2641,7 +2649,8 @@ function imprimirConta(){
     const lado=x=>{ const v=x.v.find(v=>Math.abs(v)>0.004)||0; return v>0; }, act=D3.L.filter(lado), pas=D3.L.filter(x=>!lado(x));
     return imprimir(`Balance de situación ${Y}`, niv2, tb(cab, f(act,1)+t('Total activo',sum(act)))+'<br>'+tb(cab, f(pas,-1)+`<tr><td>129</td><td>Resultado del ejercicio en curso</td>${D3.res.map(v=>`<td class="n">${eur(v)}</td>`).join('')}</tr>`+t('Total patrimonio neto y pasivo',sum(pas).map((v,i)=>-v+D3.res[i]))), false); }
   if (CV.tab==='diario'){ const q=CV.q.toLowerCase();
-    const L=C.asientos.filter(a=>anioDe(a[1])===Y && (!CV.hasta||a[1]<=CV.hasta) && (!q || a[2].toLowerCase().includes(q) || a[0].toLowerCase().includes(q) || a[4].some(l=>l[0].startsWith(q)||nomCta(l[0]).toLowerCase().includes(q))));
+    const IMd=numImporte(q), esImp=IMd&&!isNaN(IMd.n);
+    const L=C.asientos.filter(a=>anioDe(a[1])===Y && (!CV.hasta||a[1]<=CV.hasta) && (!q || (esImp&&a[4].some(l=>casaImporte(l[1],IMd))) || a[2].toLowerCase().includes(q) || a[0].toLowerCase().includes(q) || a[4].some(l=>l[0].startsWith(q)||nomCta(l[0]).toLowerCase().includes(q))));
     const td=L.reduce((t,a)=>t+a[4].reduce((u,l)=>u+(l[1]>0?l[1]:0),0),0);
     const filas=L.map(a=>a[4].map((l,i)=>`<tr ${i===0?'style="border-top:1.5px solid #555"':''}><td>${i===0?a[0]:''}</td><td>${i===0?fechaCorta(a[1]):''}</td><td>${l[0]}</td><td>${esc(nomCta(l[0]))}</td><td>${i===0?esc(a[2]):''}</td><td class="n">${l[1]>0?eur(l[1]):''}</td><td class="n">${l[1]<0?eur(-l[1]):''}</td></tr>`).join('')).join('')+`<tr class="t"><td colspan="5">Totales · ${L.length} asientos</td><td class="n">${eur(td)}</td><td class="n">${eur(td)}</td></tr>`;
     return imprimir(`Libro diario ${Y}`, `${hastaTxt()}${CV.q?' · filtro: '+CV.q:''}`, tb('<th>Asiento</th><th>Fecha</th><th>Cuenta</th><th>Nombre</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th>',filas), true); }
@@ -2691,10 +2700,11 @@ function pConta(){
   }
   if (CV.tab==='diario'){
     const q=CV.q.toLowerCase();
-    const L=C.asientos.filter(a=>anioDe(a[1])===Y && (!CV.hasta||a[1]<=CV.hasta) && (!q || a[2].toLowerCase().includes(q) || a[0].toLowerCase().includes(q) || a[4].some(l=>l[0].startsWith(q)||nomCta(l[0]).toLowerCase().includes(q))));
+    const IMd=numImporte(q), esImp=IMd&&!isNaN(IMd.n);
+    const L=C.asientos.filter(a=>anioDe(a[1])===Y && (!CV.hasta||a[1]<=CV.hasta) && (!q || (esImp&&a[4].some(l=>casaImporte(l[1],IMd))) || a[2].toLowerCase().includes(q) || a[0].toLowerCase().includes(q) || a[4].some(l=>l[0].startsWith(q)||nomCta(l[0]).toLowerCase().includes(q))));
     const N=100, vis=L.slice(0,CV.pag*N);
     const td=L.reduce((t,a)=>t+a[4].reduce((u,l)=>u+(l[1]>0?l[1]:0),0),0);
-    cuerpo = `<section class="card"><div class="barra"><h2>Diario ${Y}</h2><input placeholder="Buscar concepto, nº asiento, cuenta o nombre" value="${esc(CV.q)}" oninput="CV.q=this.value;CV.pag=1;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();const i=document.querySelector('main input[placeholder^=Buscar]');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)" style="min-width:300px"></div>
+    cuerpo = `<section class="card"><div class="barra"><h2>Diario ${Y}</h2><input placeholder="Buscar concepto, nº asiento, cuenta, nombre o importe" value="${esc(CV.q)}" oninput="CV.q=this.value;CV.pag=1;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();const i=document.querySelector('main input[placeholder^=Buscar]');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)" style="min-width:300px"></div>
       <div class="muted">${L.length} asientos · total Debe = total Haber = ${eur(td)} €</div>
       <div class="tabla" style="max-height:calc(100vh - 330px)"><table><thead><tr><th>Asiento</th><th>Fecha</th><th>Cuenta</th><th>Nombre</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th></tr></thead><tbody>
       ${vis.map(a=>a[4].map((l,i)=>`<tr ${i===0?'style="border-top:2px solid #9FB3B5"':''}><td>${i===0?`<span class="click" style="color:#0B6E70;text-decoration:underline" onclick="verAsiento('${a[0]}')">${a[0]}</span><div style="white-space:nowrap">${String(a[0]).includes('P')?`<button class="btn" style="min-height:26px;padding:0 6px" title="Abrir o cambiar" onclick="editorAsiento('${a[0]}')">✎</button>`:''}<button class="btn" style="min-height:26px;padding:0 6px" title="Duplicar como asiento nuevo" onclick="editorAsiento('${a[0]}',true)">⧉</button></div>`:''}</td><td>${i===0?fechaCorta(a[1]):''}</td><td class="click" onclick="CV.tab='mayor';CV.cta='${l[0]}';pintar()" style="color:#0B6E70">${l[0]}</td><td>${esc(nomCta(l[0]))}</td><td>${i===0?esc(a[2]):''}</td><td class="n">${l[1]>0?eur(l[1]):''}</td><td class="n">${l[1]<0?eur(-l[1]):''}</td></tr>`).join('')).join('')}</tbody></table></div>
@@ -2703,8 +2713,13 @@ function pConta(){
   if (CV.tab==='mayor'){
     const res=exBuscar(CV.exq); if (res.length && !CV.cta) CV.cta=res[0];
     const c=CV.cta||'', E=c?extracto(c):null, [de,a]=exFechas();
-    let sal=E?E.ant:0; const tr=E?E.rows.map(([x,v])=>{ sal+=v; return `<tr class="click" title="Ver el asiento" onclick="verAsiento('${esc(x[0])}')"><td style="color:#0B6E70;text-decoration:underline">${esc(x[0])}</td><td>${fechaCorta(x[1])}</td><td>${esc(x[2])}</td><td class="n">${v>0?eur(v):''}</td><td class="n">${v<0?eur(-v):''}</td><td class="n" style="${sal<-0.004?'color:#C00000':''}">${eur(sal)}</td></tr>`; }).join(''):'';
+    const PU=c?punteos(c):{}, IM=numImporte(CV.exImp), ver=CV.exVer||'todos'; window._exVis=[];
+    let sal=E?E.ant:0; const tr=E?E.rows.map(([x,v,i])=>{ sal+=v; const k=clavePunteo(x,i), pu=!!PU[k];
+      if (!casaImporte(v,IM) || (ver==='sin'&&pu) || (ver==='si'&&!pu)) return ''; window._exVis.push(k);
+      return `<tr class="click" title="Ver el asiento" onclick="verAsiento('${esc(x[0])}')" ${pu?'style="background:#E6F4EA"':''}><td onclick="puntear('${c}','${esc(k)}',event)" style="text-align:center;cursor:pointer;font-size:18px" title="${pu?'Punteado el '+fechaCorta(PU[k])+'. Pulsa para quitar':'Puntear'}">${pu?'☑':'☐'}</td><td style="color:#0B6E70;text-decoration:underline">${esc(x[0])}</td><td>${fechaCorta(x[1])}</td><td>${esc(x[2])}</td><td class="n">${v>0?eur(v):''}</td><td class="n">${v<0?eur(-v):''}</td><td class="n" style="${sal<-0.004?'color:#C00000':''}">${eur(sal)}</td></tr>`; }).join(''):'';
     const d=E?E.rows.reduce((t,[x,v])=>t+(v>0?v:0),0):0, h=E?E.rows.reduce((t,[x,v])=>t+(v<0?-v:0),0):0;
+    const sp=E?E.rows.reduce((t,[x,v,i])=>t+(PU[clavePunteo(x,i)]?v:0),0):0, np=E?E.rows.filter(([x,v,i])=>PU[clavePunteo(x,i)]).length:0, sn=E?E.ant+E.rows.reduce((t,[x,v])=>t+v,0)-sp:0;
+    const nVis=window._exVis.length, filtrado=!!IM||ver!=='todos';
     const foco="const i=document.getElementById('exq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}";
     cuerpo = `<section class="card" style="margin-bottom:10px"><h2 style="margin-top:0">Mayor y extractos</h2>
       <div class="muted">Escribe el nombre de un cliente o proveedor, o el número de una cuenta (por ejemplo 430, 400, 572 o 6290000001), elige la subcuenta y pon las fechas.</div>
@@ -2715,10 +2730,17 @@ function pConta(){
         <button class="btn ${!CV.exDe&&!CV.exA?'p':''}" onclick="CV.exDe='';CV.exA='';pintar()">Año ${Y} entero</button><button class="btn ${CV.exDe==='1900-01-01'?'p':''}" onclick="CV.exDe='1900-01-01';CV.exA='2100-12-31';pintar()">Todos los años</button></div>
       ${CV.exq.trim()?`<div class="tabla" style="max-height:260px;margin-top:8px"><table><thead><tr><th>Subcuenta</th><th>Nombre</th></tr></thead><tbody>${res.length?res.map(u=>`<tr class="click" ${u===c?'style="background:var(--lt);font-weight:700"':''} onclick="CV.cta='${u}';pintar()"><td>${u}</td><td>${esc(nomCta(u))}</td></tr>`).join(''):'<tr><td colspan="2" class="muted">No hay ninguna cuenta con movimientos que coincida.</td></tr>'}</tbody></table></div><div class="muted">${res.length===80?'Salen las 80 primeras: escribe algo más para acotar. ':''}Abajo sale el extracto de la fila marcada; pulsa otra para cambiar.</div>`:''}
     </section>
-    ${E?`<section class="card">${(CV.exHist||[]).length?`<button class="btn" style="margin-bottom:6px" onclick="volverCuenta()">← Volver a ${esc(CV.exHist[CV.exHist.length-1].cta)} · ${esc(nomCta(CV.exHist[CV.exHist.length-1].cta))}</button>`:''}<h2 style="margin:0 0 6px">${c} · ${esc(nomCta(c))}</h2><div class="muted">${de==='1900-01-01'?'Todos los años':'Del '+fecha(de)+' al '+fecha(a)} · ${E.rows.length} movimientos. Saldo positivo = deudor, negativo = acreedor. Pulsa un movimiento para ver su asiento.</div>
-      <div class="tabla" style="max-height:calc(100vh - 360px)"><table><thead><tr><th>Asiento</th><th>Fecha</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th><th class="n">Saldo</th></tr>
-      <tr style="background:var(--lt);font-weight:700"><td colspan="5">${de==='1900-01-01'?'Saldo inicial':'Saldo anterior al '+fecha(de)}</td><td class="n">${eur(E.ant)}</td></tr></thead><tbody>${tr||'<tr><td colspan="6" class="muted">Sin movimientos entre esas fechas.</td></tr>'}</tbody>
-      <tfoot><tr style="background:var(--hd);color:#fff;font-weight:700"><td colspan="3">Totales del periodo</td><td class="n">${eur(d)}</td><td class="n">${eur(h)}</td><td class="n">${eur(sal)}</td></tr></tfoot></table></div></section>`:`<section class="card"><div class="muted">Busca y elige una subcuenta para ver su extracto.</div></section>`}`;
+    ${E?`<section class="card">${(CV.exHist||[]).length?`<button class="btn" style="margin-bottom:6px" onclick="volverCuenta()">← Volver a ${esc(CV.exHist[CV.exHist.length-1].cta)} · ${esc(nomCta(CV.exHist[CV.exHist.length-1].cta))}</button>`:''}<h2 style="margin:0 0 6px">${c} · ${esc(nomCta(c))}</h2><div class="muted">${de==='1900-01-01'?'Todos los años':'Del '+fecha(de)+' al '+fecha(a)} · ${E.rows.length} movimientos. Saldo positivo = deudor, negativo = acreedor. Pulsa un movimiento para ver su asiento; pulsa ☐ para puntearlo.</div>
+      <div class="barra" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin:8px 0">
+        <label class="muted">Buscar importe<br><input id="eximp" value="${esc(CV.exImp||'')}" placeholder="Ej.: 702,76 o 702" inputmode="decimal" style="width:150px;font-size:16px;min-height:40px" oninput="CV.exImp=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();const i=document.getElementById('eximp');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)"></label>
+        <span class="muted">Ver:</span>${[['todos','Todos'],['sin','Sin puntear'],['si','Punteados']].map(([k,t])=>`<button class="btn ${ver===k?'p':''}" onclick="CV.exVer='${k}';pintar()">${t}</button>`).join('')}
+        ${filtrado?`<button class="btn" onclick="CV.exImp='';CV.exVer='todos';pintar()">Quitar filtros</button>`:''}
+        ${nVis?`<button class="btn" onclick="puntearVisibles('${c}',true)">☑ Puntear los ${nVis} que se ven</button><button class="btn" onclick="if(confirm('¿Quitar el punteo de los ${nVis} movimientos que se ven?'))puntearVisibles('${c}',false)">☐ Quitar punteo de los que se ven</button>`:''}</div>
+      ${IM&&isNaN(IM.n)?'<div class="aviso">Escribe solo el importe, con números (por ejemplo 702,76).</div>':''}
+      <div class="muted" style="margin-bottom:6px">${filtrado?`Se ven <b>${nVis}</b> de ${E.rows.length} movimientos${IM&&!isNaN(IM.n)?(IM.dec?' con importe exacto '+eur(IM.n):' con importe de '+IM.n+',xx €'):''}. `:''}Punteados: <b>${np}</b> por ${eur(sp)} € · Saldo de lo que queda sin puntear: <b style="${sn<-0.004?'color:#C00000':''}">${eur(sn)} €</b></div>
+      <div class="tabla" style="max-height:calc(100vh - 360px)"><table><thead><tr><th title="Punteo">✓</th><th>Asiento</th><th>Fecha</th><th>Concepto</th><th class="n">Debe</th><th class="n">Haber</th><th class="n">Saldo</th></tr>
+      <tr style="background:var(--lt);font-weight:700"><td colspan="6">${de==='1900-01-01'?'Saldo inicial':'Saldo anterior al '+fecha(de)}</td><td class="n">${eur(E.ant)}</td></tr></thead><tbody>${tr||`<tr><td colspan="7" class="muted">${filtrado?'Ningún movimiento cumple el filtro.':'Sin movimientos entre esas fechas.'}</td></tr>`}</tbody>
+      <tfoot><tr style="background:var(--hd);color:#fff;font-weight:700"><td colspan="4">Totales del periodo${filtrado?' (todos los movimientos, no solo los filtrados)':''}</td><td class="n">${eur(d)}</td><td class="n">${eur(h)}</td><td class="n">${eur(sal)}</td></tr></tfoot></table></div></section>`:`<section class="card"><div class="muted">Busca y elige una subcuenta para ver su extracto.</div></section>`}`;
   }
   if (CV.tab==='pyg' || CV.tab==='balance'){
     const L=sumasSaldos(Y);
