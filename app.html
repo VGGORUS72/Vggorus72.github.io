@@ -236,6 +236,8 @@ nav .msec{font-size:12px;font-weight:700;text-transform:none;letter-spacing:.02e
 .cpl>label.f{min-width:0}.cpl>label.f select,.cpl>label.f input{width:100%;min-width:0;max-width:100%}.pzT{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}.pzT input{flex:1 1 200px;min-width:0;font-weight:700;font-size:12.5pt}.pzb{display:inline-flex;gap:3px}.pzb .btn{min-height:28px;padding:0 8px}
 .pzL{border:1px solid #CFE3E3;border-radius:10px;padding:6px 8px;margin:6px 0;background:#FCFEFE}.pzL textarea{font-family:inherit;font-size:11.5pt}.pzC{margin:4px 0 4px 10px;padding-left:8px;border-left:3px solid #CFE3E3}
 .pzN{display:flex;flex-wrap:wrap;gap:8px}.pzN label{display:flex;flex-direction:column;font-size:9.5pt;color:#555;flex:1 1 90px}.pzN input{width:100%}.pzN b{font-size:11.5pt;color:#000;padding-top:4px}
+.gfila{display:grid;grid-template-columns:minmax(150px,34%) 1fr 92px;gap:8px;align-items:center;padding:6px 4px;border-top:1px solid #E6ECEC}.gfila.click:hover{background:var(--lt)}.gbar{min-width:0}.gval{font-size:12px;text-align:right;color:#555;line-height:13px}.getq{font-size:13px;line-height:1.25;min-width:0;overflow-wrap:anywhere}.gcols{display:flex;gap:4px;align-items:flex-end;overflow-x:auto;padding-top:8px}.gcol{flex:1 0 30px;text-align:center}.gcolb{height:180px;display:flex;gap:2px;align-items:flex-end;justify-content:center}.gcolb div{width:11px;border-radius:4px 4px 0 0}.gcolt{font-size:11px;color:#555;margin-top:3px;line-height:12px}.gcolv{font-size:11px;font-weight:700}
+@media(max-width:600px){.gfila{grid-template-columns:1fr 78px}.gfila .gbar{grid-column:1/3;grid-row:2}.gfila .gval{grid-row:1;grid-column:2}}
 </style>
 </head>
 <body>
@@ -526,7 +528,7 @@ function barraEmpresas(){
   return `<div class="emps">${EMPS.filter(k=>S.empresas[k]).map(k=>`<button class="${k===vista.emp?'on':''}${PRUEBAS[k]?' prueba':''}" onclick="entrar('${k}')" title="${esc(S.empresas[k].razon)}"><b>${k}</b> ${esc(S.empresas[k].razon)}</button>`).join('')}</div>${PRUEBAS[vista.emp]?'<div class="bandaPrueba">EMPRESA DE PRUEBAS · Nada de lo que hay aquí es real ni va a Hacienda · Asientos y bancos de prueba hasta el 31/12/2026</div>':''}`;
 }
 /* ================= Análisis de costes · Tesorería · Cierre virtual · Documentos (07/12/2026) ================= */
-const PX = {anio:'todos', cli:'', est:'todas', plazo:30, plazoC:30, rtab:'cli', ranio:new Date().getFullYear(), canio:new Date().getFullYear()-1, filtroCP:'todo'};
+const PX = {anio:'todos', cli:'', est:'todas', q:'', vg:'', gm:'imp', plazo:30, plazoC:30, rtab:'cli', ranio:new Date().getFullYear(), canio:new Date().getFullYear()-1, filtroCP:'todo'};
 const sumA = (L,f) => L.reduce((t,x)=>t+(Number(f(x))||0),0);
 const isoD = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const masDias = (f,n) => { const d=new Date(f+'T00:00:00'); d.setDate(d.getDate()+n); return isoD(d); };
@@ -536,11 +538,38 @@ function colorMarg(p){ return p==null?'':p<0?'#C00000':p<0.25?'#B36200':'#1E7B34
 const sinConta = t => `<main>${barraEmpresas()}<h1>${t}</h1><div class="aviso">Aún no hay contabilidad cargada de esta empresa.</div></main>`;
 
 /* ---------- Costes por obra ---------- */
+/* ===== Gráficos de costes (17/12/2026): barras en HTML, sin librerías. Azul = importe, naranja = coste ===== */
+const G_IMP='#257de0', G_COS='#f47230';
+function gBarraH(etq, vals, max, click, tip){ // vals: [[valor,color],...] barras finas una debajo de otra
+  return `<div class="gfila ${click?'click':''}" ${click?`onclick="${click}"`:''} title="${esc(tip)}"><div class="getq">${etq}</div><div class="gbar">${vals.map(([v,c])=>`<div style="height:9px;margin:2px 0;width:${max?Math.max(0.5,Math.abs(v)/max*100):0}%;background:${c};border-radius:0 4px 4px 0"></div>`).join('')}</div><div class="gval">${vals.map(([v])=>`<div>${eur(v)}</div>`).join('')}</div></div>`; }
+function graficosCostes(LA){
+  if (!LA.length) return `<div class="aviso" style="margin-top:10px">No hay obras aprobadas con estos filtros.</div>`;
+  const cu=o=>costeReal(o)||o.coste||0, ben=o=>(o.presup||0)-cu(o);
+  const ley=`<div class="muted" style="display:flex;gap:14px;margin:4px 0 8px"><span><span style="display:inline-block;width:12px;height:12px;background:${G_IMP};border-radius:3px;vertical-align:-1px"></span> Importe</span><span><span style="display:inline-block;width:12px;height:12px;background:${G_COS};border-radius:3px;vertical-align:-1px"></span> Coste (real o previsto)</span></div>`;
+  // 1) por obra
+  const orden=PX.gm==='ben'?(a,b)=>ben(b)-ben(a):PX.gm==='marg'?(a,b)=>(ben(a)/(cu(a)||1))-(ben(b)/(cu(b)||1)):(a,b)=>(b.presup||0)-(a.presup||0);
+  const O=LA.slice().sort(orden).slice(0,20), mx=Math.max(...O.map(o=>Math.max(o.presup||0,cu(o))));
+  const g1=O.map(o=>{ const b=ben(o), m=cu(o)?b/cu(o):null; return gBarraH(`<b>${esc(o.cliente||'')}</b> · ${esc(o.descripcion||'')}<div class="muted">${esc(o.nPresup||'')} · beneficio <span style="color:${colorMarg(m)};font-weight:700">${eur(b)} €${m==null?'':' ('+Math.round(m*100)+' %)'}</span></div>`,[[o.presup||0,G_IMP],[cu(o),G_COS]],mx,`verCostes('${o.id}')`,`${o.cliente} · ${o.descripcion}: importe ${eur(o.presup)} €, coste ${eur(cu(o))} €, beneficio ${eur(b)} €`); }).join('');
+  // 2) por mes (mes de aceptación; si no hay, el de la obra)
+  const M={}; LA.forEach(o=>{ const f=[o.acepta,o.final,o.inicio,o.presu,o.entr].find(esF); if(!f) return; const k=String(f).slice(0,7); const r=M[k]=M[k]||{imp:0,cos:0,n:0}; r.imp+=o.presup||0; r.cos+=cu(o); r.n++; });
+  const meses=Object.keys(M).sort().slice(-24), mxm=Math.max(1,...meses.map(k=>Math.max(M[k].imp,M[k].cos)));
+  const NM=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+  const g2=`<div class="gcols">${meses.map(k=>{ const r=M[k], b=r.imp-r.cos; return `<div class="gcol" title="${NM[+k.slice(5)-1]} ${k.slice(0,4)}: ${r.n} obras · importe ${eur(r.imp)} € · coste ${eur(r.cos)} € · beneficio ${eur(b)} €"><div class="gcolb"><div style="height:${r.imp/mxm*100}%;background:${G_IMP}"></div><div style="height:${r.cos/mxm*100}%;background:${G_COS}"></div></div><div class="gcolt">${NM[+k.slice(5)-1]}<br>${k.slice(2,4)}</div><div class="gcolv" style="color:${b<0?'#C00000':''}">${Math.round(b/1000*10)/10}k</div></div>`; }).join('')}</div>`;
+  // 3) por cliente
+  const Cl={}; LA.forEach(o=>{ const k=String(o.cliente||'—').trim(); const r=Cl[k]=Cl[k]||{imp:0,cos:0,n:0}; r.imp+=o.presup||0; r.cos+=cu(o); r.n++; });
+  const cl=Object.entries(Cl).sort((a,b)=>b[1].imp-a[1].imp).slice(0,15), mxc=Math.max(...cl.map(([k,r])=>Math.max(r.imp,r.cos)));
+  const g3=cl.map(([k,r])=>{ const b=r.imp-r.cos, m=r.cos?b/r.cos:null; return gBarraH(`<b>${esc(k)}</b><div class="muted">${r.n} obras · beneficio <span style="color:${colorMarg(m)};font-weight:700">${eur(b)} €${m==null?'':' ('+Math.round(m*100)+' %)'}</span></div>`,[[r.imp,G_IMP],[r.cos,G_COS]],mxc,`PX.cli='${esc(k).replace(/'/g,"\\'")}';PX.vg='g';pintar()`,`${k}: importe ${eur(r.imp)} €, coste ${eur(r.cos)} €, beneficio ${eur(b)} €`); }).join('');
+  return `<section class="card" style="margin-top:10px"><div class="barra"><h2 style="margin:0">Importe y coste por obra</h2>
+      <label class="muted">Ordenar por <select onchange="PX.gm=this.value;pintar()">${[['imp','Mayor importe'],['ben','Más beneficio'],['marg','Peor margen primero']].map(x=>`<option value="${x[0]}" ${PX.gm===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></label></div>
+      ${ley}<div class="muted">${O.length<LA.length?`Salen ${O.length} de ${LA.length} obras. Usa el buscador o los filtros para ver otras. `:''}Pulsa una obra para ver su detalle de costes.</div>${g1}</section>
+    <section class="card" style="margin-top:10px"><h2 style="margin:0">Por mes de aceptación</h2>${ley}<div class="muted">Debajo de cada mes, el beneficio en miles de euros. Pasa el dedo o el ratón por un mes para ver las cifras.</div>${g2}</section>
+    <section class="card" style="margin-top:10px"><h2 style="margin:0">Por cliente</h2>${ley}<div class="muted">Pulsa un cliente para quedarte solo con sus obras.</div>${g3}</section>`; }
 function pCostes(){
   const ob=(D().obras||[]).filter(o=>o.presup||o.coste);
   const anios=[...new Set(ob.map(anioObra).filter(Boolean))].sort().reverse();
   const clis=[...new Set(ob.map(o=>o.cliente).filter(Boolean))].sort();
-  const L=ob.filter(o=>(PX.anio==='todos'||anioObra(o)==PX.anio) && (!PX.cli||o.cliente===PX.cli)
+  const qn=normT(PX.q||'').toLowerCase();
+  const L=ob.filter(o=>(!qn || normT([o.nPresup,o.cliente,o.direccion,o.descripcion].join(' ')).toLowerCase().includes(qn)) && (PX.anio==='todos'||anioObra(o)==PX.anio) && (!PX.cli||o.cliente===PX.cli)
      && (PX.est==='todas' || (PX.est==='curso'? !o.final : PX.est==='term'? !!o.final : PX.est==='desv'? (costeReal(o)>0 && costeReal(o)>(o.coste||0)+0.01) : true)));
   const filas=L.map(o=>{ const cr=costeReal(o), cu=cr||o.coste||0, b=(o.presup||0)-cu, m=cu?b/cu:null, dv=cr?cr-(o.coste||0):null;
     return `<tr class="click" onclick="verCostes('${o.id}')" style="${cuenta(o)?'':'color:#8A9A9C'}" title="${cortesia(o)?'Cortesía: coste sin cobrar, a recuperar':cuenta(o)?'':'Sin aprobar: no suma en los totales'}"><td>${esc(o.nPresup||'')}</td><td>${esc(o.cliente||'')}</td><td style="white-space:normal;min-width:180px">${esc(o.descripcion||'')}</td><td class="muted">${esc(estado(o).t)}</td>
@@ -555,10 +584,13 @@ function pCostes(){
      <label class="muted">Año <select onchange="PX.anio=this.value;pintar()"><option value="todos">Todos</option>${anios.map(a=>`<option ${a==PX.anio?'selected':''}>${a}</option>`).join('')}</select></label>
      <label class="muted">Cliente <select onchange="PX.cli=this.value;pintar()"><option value="">Todos</option>${clis.map(c=>`<option ${c===PX.cli?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
      <label class="muted">Obras <select onchange="PX.est=this.value;pintar()">${[['todas','Todas'],['curso','Sin terminar'],['term','Terminadas'],['desv','Con desviación']].map(x=>`<option value="${x[0]}" ${PX.est===x[0]?'selected':''}>${x[1]}</option>`).join('')}</select></label></div>
+   <div class="barra" style="gap:8px;flex-wrap:wrap;margin-bottom:8px"><input id="pxq" value="${esc(PX.q)}" placeholder="Buscar obra: cliente, edificio, descripción o nº de presupuesto" style="flex:1;min-width:240px;font-size:16px;min-height:40px" oninput="PX.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();const i=document.getElementById('pxq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)">
+     <button class="btn ${PX.vg!=='g'?'p':''}" onclick="PX.vg='';pintar()">📋 Tabla</button><button class="btn ${PX.vg==='g'?'p':''}" onclick="PX.vg='g';pintar()">📊 Gráficos</button></div>
    ${pest}<div class="kpis">${kpiX(`Importe (${LA.length} obras aprobadas o hechas)`,eur(tP)+' €')}${kpiX('Coste presupuestado',eur(tC)+' €')}${kpiX('Coste real / previsto',eur(tR)+' €')}${kpiX('Beneficio',eur(tB)+' €')}${kpiX('Margen sobre coste',tR?Math.round(tB/tR*100)+' %':'',`color:${colorMarg(tR?tB/tR:null)}`)}${kpiX('Obras con desviación',nDes,nDes?'color:#C00000':'')}</div>
-   ${true?`<section class="card" style="margin-top:10px"><div class="tabla" style="max-height:calc(100vh - 300px)"><table><thead><tr><th>Presup</th><th>Cliente</th><th>Descripción</th><th>Estado</th><th class="n">Importe</th><th class="n">Coste presup.</th><th class="n">Coste real</th><th class="n">Desviación</th><th class="n">Bnef</th><th class="n">% Marg</th></tr></thead><tbody>${filas||`<tr><td colspan="10" class="muted">${(D().obras||[]).length?'No hay obras con estos filtros.':'Todavía no hay obras ni trabajos en el control de obra de esta empresa. Al darlos de alta (o al facturar desde el programa) aparecen aquí con su coste.'}</td></tr>`}</tbody></table></div>
+   ${PX.vg==='g'?graficosCostes(LA):''}
+   ${PX.vg!=='g'?`<section class="card" style="margin-top:10px"><div class="tabla" style="max-height:calc(100vh - 300px)"><table><thead><tr><th>Presup</th><th>Cliente</th><th>Descripción</th><th>Estado</th><th class="n">Importe</th><th class="n">Coste presup.</th><th class="n">Coste real</th><th class="n">Desviación</th><th class="n">Bnef</th><th class="n">% Marg</th></tr></thead><tbody>${filas||`<tr><td colspan="10" class="muted">${(D().obras||[]).length?'No hay obras con estos filtros.':'Todavía no hay obras ni trabajos en el control de obra de esta empresa. Al darlos de alta (o al facturar desde el programa) aparecen aquí con su coste.'}</td></tr>`}</tbody></table></div>
    <div class="muted" style="margin-top:6px">Importe y coste presupuestado salen del control de obra. El <b>coste real</b> sale de las facturas de proveedor de la contabilidad vinculadas a cada obra (pestaña <b>Facturas de proveedor → obra</b>) más lo que apuntes a mano. <b>Pulsa una obra</b> para ver sus facturas o apuntar contenedores, transportes, vía pública… Con coste real, el margen y el beneficio se calculan sobre él y la desviación sale en rojo si se pasa de lo presupuestado.</div></section>`
-   :`<div class="aviso" style="margin-top:10px">${(D().obras||[]).length?'No hay obras con estos filtros.':'Esta empresa no tiene control de obra.'}</div>`}</main>`;
+   :''}</main>`;
 }
 function anadirCoste(id){ const o=D().obras.find(x=>x.id===id); const g=k=>document.getElementById(k).value.trim(); const imp=Number(g('cr_i').replace(',','.'));
   if (!g('cr_p')||!imp) return alert('Pon el proveedor o concepto y el importe.');
