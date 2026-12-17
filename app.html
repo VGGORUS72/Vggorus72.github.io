@@ -1310,7 +1310,7 @@ function pDocsProv(modo){ modo=modo||'prov'; const esCli=modo==='cli', tit=esCli
     return `<section class="card" style="margin-top:8px;padding:0"><div style="display:flex;justify-content:space-between;padding:10px 14px;cursor:pointer" onclick="DP.abierto[${esc(JSON.stringify(g))}]=!DP.abierto[${esc(JSON.stringify(g))}];pintar()"><b>${ab?'▾':'▸'} ${esc(g)}</b><span class="muted">${Object.keys(ps).length} ${esCli?'clientes':'proveedores'} · ${n} documentos</span></div>
     ${ab?Object.keys(ps).sort((a,b)=>a.localeCompare(b,'es')).map(pv=>{ const ds=ps[pv].sort((a,b)=>(b.anio||0)-(a.anio||0)||a.titulo.localeCompare(b.titulo,'es')||b.version-a.version);
       return `<div style="padding:4px 14px 10px 30px"><div style="font-weight:bold">${esc(pv)} <span class="muted" style="font-weight:normal">· ${ds.length}</span></div>
-      <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${q&&enTexto(d)&&![d.proveedor,d.titulo,d.origen,d.obra].join(' ').toLowerCase().includes(q)?' <span class="chip">lo pone dentro del PDF</span>':''}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
+      <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${q&&enTexto(d)&&![d.proveedor,d.titulo,d.origen,d.obra].join(' ').toLowerCase().includes(q)?' <span class="chip">lo pone dentro del PDF</span>':''}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td style="white-space:nowrap"><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button> <button class="btn" style="min-height:28px;padding:0 8px" title="Asociar este documento a una obra" onclick="obraParaDoc(${d.id})">📎 Obra</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
   return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div>
   <div style="display:flex;gap:8px;align-items:center;margin:4px 0 2px"><span style="font-size:16pt">🔍</span><input id="dpq" placeholder="Escribe aquí lo que buscas: Cibeles, Manu, pladur, Acanto…" value="${esc(DP.q)}" oninput="dpEscribe(this.value)" style="flex:1 1 auto;font-size:13pt;padding:10px;border:2px solid #1D8A86;border-radius:8px"></div>
   <div class="muted" style="font-size:9.5pt;margin-bottom:4px">Busca en el nombre del ${esCli?'cliente':'proveedor'}, del archivo y de la obra, y también <b>dentro del texto del PDF</b> (a partir de 3 letras).${DP.tqCargando?' Buscando dentro de los PDF…':''}</div>
@@ -1435,6 +1435,20 @@ function elegirDocObra(id,k,nom,q0){ const o=obraPorId(id); const y=+(o.anio||an
 async function ponDocObra(id,docId,quitar){ const o=obraPorId(id); const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return;
   const v=quitar?null:obraEtiq(o); try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
   if (okDoc(o) && !docsCompletos(o)){ marcaOK(o,null); guardar(); } cerrar(); pintar(); verDocsDe(id); }
+/* 18/12/2026: la otra forma de asociar: desde el documento (presupuesto o factura de proveedor o cliente) se elige la obra */
+function obraParaDoc(docId,q){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; if (q==null) q=window._opdq!=null&&window._opdId===docId?window._opdq:(d.proveedor||''); window._opdq=q; window._opdId=docId;
+  const ob=(D().obras||[]).filter(o=>o.coste||o.presup||o.nPresup), qs=normT(q).toLowerCase().split(/\s+/).filter(Boolean);
+  const L=qs.length? ob.filter(o=>casaObra(o,qs)) : []; L.sort((a,b)=>String(b.acepta||b.entr||'').localeCompare(String(a.acepta||a.entr||'')));
+  cerrar(); modal(`<h2 style="margin-top:0">¿De qué obra es este documento?</h2>
+    <div class="aviso">${d.anio||''} · <b>${esc(d.proveedor||'')}</b> · ${esc(String(d.origen||'').split('/').pop())}${d.obra?`<div class="muted">Ahora está en: ${esc(d.obra)}</div>`:''}</div>
+    <input id="opdq" value="${esc(q)}" placeholder="Cliente, edificio, nº de presupuesto, nº de factura, proveedor o importe…" style="width:100%;font-size:16px;min-height:42px;margin-top:10px"
+      oninput="clearTimeout(window._t);const v=this.value;window._t=setTimeout(()=>{obraParaDoc(${docId},v);const i=document.getElementById('opdq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)">
+    <div class="muted" style="margin:6px 0">Una obra puede tener varios proveedores: asocia aquí el documento de cada uno. Puedes juntar palabras («realia icon») o poner un importe.</div>
+    <div class="tabla" style="max-height:50vh">${!qs.length?'<div class="muted" style="padding:8px">Escribe algo para buscar.</div>':L.length?`<table><thead><tr><th>Presup</th><th>Cliente · obra</th><th class="n">Importe</th><th class="n">Coste</th></tr></thead><tbody>${L.slice(0,80).map(o=>`<tr class="click" onclick="ponObraDoc(${docId},'${o.id}')"><td>${esc(o.nPresup||'s/n')}</td><td style="white-space:normal"><b>${esc(o.cliente||'')}</b> · ${esc(o.direccion||'')} · ${esc(o.descripcion||'')}</td><td class="n">${eur(o.presup)}</td><td class="n">${eur(o.coste)}</td></tr>`).join('')}</tbody></table>`:'<div class="muted" style="padding:8px">Ninguna obra coincide.</div>'}</div>
+    <div class="barra" style="justify-content:flex-end;gap:8px;margin-top:10px">${d.obra?`<button class="btn" onclick="ponObraDoc(${docId},null)">Quitar de su obra</button>`:''}<button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+async function ponObraDoc(docId,obraId){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; const o=obraId?obraPorId(obraId):null; const v=o?obraEtiq(o):null;
+  try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
+  if (o && okDoc(o) && !docsCompletos(o)){ marcaOK(o,null); guardar(); } cerrar(); vista.toast=o?'Documento asociado a '+(o.cliente||'')+' · '+(o.descripcion||''):'Documento quitado de su obra.'; pintar(); }
 function quitarDocObra(id,docId){ if (confirm('¿Quitar este documento de la obra? El documento no se borra, solo deja de estar asociado.')) ponDocObra(id,docId,true); }
 
 /* ---------- Documentos por obra ---------- */
@@ -1517,7 +1531,8 @@ function pVincular(){
   const {F,asig}=vinculosAuto(), V=vincD();
   const filtro=PX.vf||'pend';
   const qf=normT(PX.vq||'').toLowerCase();
-  const L=F.filter(x=>!qf || normT([x.nom,x.con,x.base,x.f].join(' ')).toLowerCase().includes(qf)).filter(x=>filtro==='todas' || (filtro==='pend'? !V[x.id] && asig[x.id] && asig[x.id].conf!=='alta' : filtro==='alta'? !V[x.id] && asig[x.id] && asig[x.id].conf==='alta' : filtro==='sin'? !V[x.id] && !asig[x.id] : filtro==='conf'? V[x.id] && V[x.id]!=='no' : V[x.id]==='no')).sort((a,b)=>b.f.localeCompare(a.f));
+  const IMv=numImporte(PX.vq), esIv=IMv&&!isNaN(IMv.n)&&/\d/.test(PX.vq||'');
+  const L=F.filter(x=>!qf || (esIv&&(casaImporte(x.base,IMv)||casaImporte(Math.round(x.base*121)/100,IMv))) || normT([x.nom,x.con,x.base,x.f].join(' ')).toLowerCase().includes(qf)).filter(x=>filtro==='todas' || (filtro==='pend'? !V[x.id] && asig[x.id] && asig[x.id].conf!=='alta' : filtro==='alta'? !V[x.id] && asig[x.id] && asig[x.id].conf==='alta' : filtro==='sin'? !V[x.id] && !asig[x.id] : filtro==='conf'? V[x.id] && V[x.id]!=='no' : V[x.id]==='no')).sort((a,b)=>b.f.localeCompare(a.f));
   const cuenta=f=>F.filter(f).length;
   const nA=cuenta(x=>!V[x.id]&&asig[x.id]&&asig[x.id].conf==='alta'), nP=cuenta(x=>!V[x.id]&&asig[x.id]&&asig[x.id].conf!=='alta'), nS=cuenta(x=>!V[x.id]&&!asig[x.id]), nC=cuenta(x=>V[x.id]&&V[x.id]!=='no'), nN=cuenta(x=>V[x.id]==='no');
   const ob=(D().obras||[]).filter(o=>o.coste||o.presup);
@@ -1537,22 +1552,27 @@ function pVincular(){
   return `<section class="card" style="margin-top:10px">
     <div class="barra" style="gap:6px">${bt('pend','Por revisar',nP)}${bt('alta','Automáticas (alta)',nA)}${bt('sin','Sin obra',nS)}${bt('conf','Confirmadas',nC)}${bt('no','No son de obra',nN)}${bt('todas','Todas',F.length)}
       ${nA?`<button class="btn" onclick="confirmarAltas()" title="Pasa a confirmadas todas las de confianza alta">✓ Confirmar las ${nA} de confianza alta</button>`:''}</div>
-    <input id="vq" value="${esc(PX.vq||'')}" placeholder="Buscar factura: proveedor, nº de factura o importe" style="width:100%;font-size:16px;min-height:40px;margin-top:8px" oninput="PX.vq=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();const i=document.getElementById('vq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)">
+    <input id="vq" value="${esc(PX.vq||'')}" placeholder="Buscar factura: proveedor, nº de factura o importe (base o total con IVA)" style="width:100%;font-size:16px;min-height:40px;margin-top:8px" oninput="PX.vq=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{pintar();const i=document.getElementById('vq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)">
     <div class="muted" style="margin:8px 0">Facturas de proveedor de la contabilidad (cuentas ${CTAS_OBRA.join(', ')}; sin Visa, Repsol ni leasing). Se cruzan con el control de obra por <b>importe</b> (igual al coste de la obra), <b>fechas</b> (entre el inicio y 90 días después del final) y <b>título</b> (presupuestos de ese proveedor en AS 400). Las de confianza <b>alta</b> ya cuentan como coste real; las demás, cuando las confirmes o elijas la obra.</div>
     ${L.length?`<div class="tabla" style="max-height:calc(100vh - 330px)"><table><thead><tr><th>Fecha</th><th>Proveedor</th><th>Factura</th><th class="n">Base</th><th>Obra</th><th>Confianza</th></tr></thead><tbody>${filas}</tbody></table></div>`:'<div class="muted">Nada en este apartado.</div>'}</section>`; }
 /* Buscar a mano la obra de una factura de proveedor (17/12/2026): por proveedor, cliente, nuestro nº de presupuesto,
    nuestro nº de factura, nº de pedido o lo apuntado en las notas. Provisional mientras los conceptos no coinciden. */
 function textoObra(o){ return normT([o.nPresup,o.cliente,o.direccion,o.descripcion,o.pedido,o.fra?'fra '+o.fra:'',
   ...(o.facturas||[]).map(f=>'fra '+f.num), ...(o.costesPrev||[]).map(c=>[c.prov,c.ref,c.con].join(' ')), ...Object.values(o.notasCelda||{})].join(' ')).toLowerCase(); }
+/* 18/12/2026: buscar también por IMPORTE (presupuesto, coste, coste de cada proveedor y facturas, con y sin IVA) */
+function importesObra(o){ const v=[o.presup,o.coste, ...(o.costesPrev||[]).map(c=>c.imp), ...(o.costesReales||[]).map(c=>c.imp),
+    ...(o.facturas||[]).flatMap(f=>[f.base,f.imp,f.importe,f.total])].map(Number).filter(x=>x&&isFinite(x));
+  return v.concat(v.map(x=>Math.round(x*121)/100)); }
+function casaObra(o,qs){ const t=textoObra(o); return qs.every(w=>{ const I=numImporte(w); if (I&&!isNaN(I.n)&&/\d/.test(w)&&(I.dec||w.length>=3)&&!/^\d{5}$/.test(w)) return importesObra(o).some(v=>casaImporte(v,I)) || t.includes(w); return t.includes(w); }); }
 function buscarObraFra(fid, q){ const {F}=vinculosAuto(); const x=F.find(f=>f.id===fid); if (!x) return;
   if (q==null) q=window._bofq||''; window._bofq=q;
   const ob=(D().obras||[]).filter(o=>o.coste||o.presup||o.nPresup), qs=normT(q).toLowerCase().split(/\s+/).filter(Boolean);
-  const L=qs.length? ob.filter(o=>{ const t=textoObra(o); return qs.every(w=>t.includes(w)); }) : [];
+  const L=qs.length? ob.filter(o=>casaObra(o,qs)) : [];
   L.sort((a,b)=>String(b.acepta||b.entr||'').localeCompare(String(a.acepta||a.entr||'')));
   const prov=provClave(x.nom);
   cerrar(); modal(`<h2 style="margin-top:0">¿De qué obra es esta factura?</h2>
     <div class="aviso">${fechaCorta(x.f)} · <b>${esc(x.nom)}</b> · ${esc(x.con)} · base <b>${eur(x.base)} €</b></div>
-    <input id="bofq" value="${esc(q)}" placeholder="Cliente, edificio, nº de presupuesto (26148), nº de factura (fra 84), proveedor…" style="width:100%;font-size:16px;min-height:42px;margin-top:10px"
+    <input id="bofq" value="${esc(q)}" placeholder="Cliente, edificio, nº de presupuesto (26148), nº de factura (fra 84), proveedor o importe (7.540 o 9.123,40)…" style="width:100%;font-size:16px;min-height:42px;margin-top:10px"
       oninput="clearTimeout(window._t);const v=this.value;window._t=setTimeout(()=>{buscarObraFra('${fid}',v);const i=document.getElementById('bofq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},300)">
     <div class="barra" style="gap:6px;margin:8px 0;flex-wrap:wrap"><span class="muted">Atajos:</span>
       <button class="btn" onclick="buscarObraFra('${fid}','${esc(prov.toLowerCase()).replace(/'/g,'')}')">Obras con este proveedor</button>
