@@ -250,9 +250,10 @@ const DATOS_AS = /*DATOS*/null;
 const CONTA_AS = /*CONTA*/null;
 const CONTA_GV = /*CONTA_GV*/null;
 const CONTA_GG = /*CONTA_GG*/null;
-const CONTAS = {AS:CONTA_AS, GV:CONTA_GV, GG:CONTA_GG, AS2:CONTA_AS, GV2:CONTA_GV};
-const PRUEBAS = {AS2:'AS', GV2:'GV'};  /* empresas de pruebas: misma contabilidad base que su empresa real + sus propios asientos de prueba */
-const EMPS = ['AS','GV','GG','AS2','GV2'];  /* AS2 Pruebas: misma contabilidad base que AS (plan y diario de Datisa) + sus propios asientos de prueba */
+const CONTAS = {AS:CONTA_AS, GV:CONTA_GV, GG:CONTA_GG};
+const PRUEBAS = {};   /* 17/12/2026: empresas de pruebas AS2 y GV2 quitadas por orden del usuario (copia en 01 AS IA – PRUEBA) */  /* empresas de pruebas: misma contabilidad base que su empresa real + sus propios asientos de prueba */
+const EMPS = ['AS','GV','GG'];
+function quitarPruebas(){ let q=false; ['AS2','GV2'].forEach(k=>{ if (S.empresas&&S.empresas[k]){ delete S.empresas[k]; q=true; } if (S.datos&&S.datos[k]){ delete S.datos[k]; q=true; } }); if (['AS2','GV2'].includes(S.ultimaEmpresa)){ S.ultimaEmpresa='AS'; q=true; } return q; }  /* AS2 Pruebas: misma contabilidad base que AS (plan y diario de Datisa) + sus propios asientos de prueba */
 const IMP_DATISA = /*IMP*/null;
 const ART_AS = /*ART*/null;
 const SEMILLAS = /*SEMILLAS*/null;  /* trabajo hecho fuera del programa: asientos pendientes y cambios del control de obra */  /* artículos sacados de tus 881 presupuestos */  /* tabla de impuestos de Datisa (la misma en las tres empresas) */
@@ -338,7 +339,7 @@ Object.entries(S.empresas).forEach(([k,e])=>{ if (!e.impDatisa){ e.ivaTipos=JSON
   Object.values(S.empresas).forEach(e=>{ if (e.carpetaImp && /^01 DOCUMENTOS /.test(e.carpetaImp)) e.carpetaImp=e.carpetaImp.slice(3);
     if (!e.modoPres) e.modoPres='Fichero para la Sede de la AEAT (lo subes y firmas tú en Hacienda)';
     if (!e.firmante){ e.firmante=CONF.firmante||''; e.firmanteCargo=e.tipo==='Autónomo'?'Titular':'Administrador'; } }); }   /* 07/12/2026: firma él en las tres */
-function aplicarSemillas(){ const antes=JSON.stringify(Object.values(S.datos).map(d=>d&&d.semillas)); if (SEMILLAS) Object.entries(SEMILLAS).forEach(([k,X])=>{ if (!S.datos[k] && EMPS.includes(k)) S.datos[k]={obras:[],clientes:[],proveedores:[]}; const d=S.datos[k]; if(!d) return; d.semillas=d.semillas||{}; d.pendientes=d.pendientes||[];
+function aplicarSemillas(){ const quitadas=quitarPruebas(); try { if (['AS2','GV2'].includes(vista.emp)) vista.emp='AS'; } catch(e){} const antes=JSON.stringify(Object.values(S.datos).map(d=>d&&d.semillas)); if (SEMILLAS) Object.entries(SEMILLAS).forEach(([k,X])=>{ if (!S.datos[k] && EMPS.includes(k)) S.datos[k]={obras:[],clientes:[],proveedores:[]}; const d=S.datos[k]; if(!d) return; d.semillas=d.semillas||{}; d.pendientes=d.pendientes||[];
   (X.pendientes||[]).forEach(x=>{ if (!d.semillas[x.id]){ d.pendientes.push(JSON.parse(JSON.stringify(x))); d.semillas[x.id]=1; } });
   if (PRUEBAS[k] && X.cuentas && !d.semillas['cuentas-'+Object.keys(X.cuentas).join('-')]){ d.cuentasApp=Object.assign(d.cuentasApp||{}, X.cuentas); d.semillas['cuentas-'+Object.keys(X.cuentas).join('-')]=1; }
   if (PRUEBAS[k]) (X.quitarAsientos||[]).forEach(q=>{ if (!d.semillas[q.id]){ d.asientosQuitados=[...new Set((d.asientosQuitados||[]).concat(q.asientos))]; d.semillas[q.id]=1; } });
@@ -355,7 +356,7 @@ function aplicarSemillas(){ const antes=JSON.stringify(Object.values(S.datos).ma
   (X.clientesSet||[]).forEach(u=>{ if (!d.semillas[u.id]){ const c=(d.clientes||[]).find(c=>(c.razon||'').includes(u.busca)); if (c) Object.assign(c,u.set); d.semillas[u.id]=1; } });
   (X.noAtender||[]).forEach(u=>{ if (!d.semillas[u.id]){ d.noAtender=d.noAtender||{}; d.noAtender[u.cliente]=u.motivo; d.semillas[u.id]=1; } });
   (X.vinculos||[]).forEach(u=>{ if (!d.semillas[u.id]){ const o=d.obras.find(o=>String(o.nPresup)===String(u.nPresup)); if (o){ d.vinculos=d.vinculos||{}; d.vinculos[u.asiento]=o.id; } d.semillas[u.id]=1; } });
-  (X.obras||[]).forEach(u=>{ if (!d.semillas[u.id]){ const o=d.obras.find(o=>String(o.nPresup)===String(u.nPresup) && (!u.fra || String(o.fra)===String(u.fra)) && (!u.busca || String(o.descripcion||'').toLowerCase().includes(String(u.busca).toLowerCase()))); if (o){ const {notasCelda:nc, ...resto}=u.set||{}; Object.assign(o,resto); if (nc) o.notasCelda=Object.assign(o.notasCelda||{}, nc); o.marcas=o.marcas||{}; (u.marcar||[]).forEach(c=>o.marcas[c]=1); (u.desmarcar||[]).forEach(c=>delete o.marcas[c]); } d.semillas[u.id]=1; } }); }); return antes!==JSON.stringify(Object.values(S.datos).map(d=>d&&d.semillas)); }
+  (X.obras||[]).forEach(u=>{ if (!d.semillas[u.id]){ const o=d.obras.find(o=>String(o.nPresup)===String(u.nPresup) && (!u.fra || String(o.fra)===String(u.fra)) && (!u.busca || String(o.descripcion||'').toLowerCase().includes(String(u.busca).toLowerCase()))); if (o){ const {notasCelda:nc, ...resto}=u.set||{}; Object.assign(o,resto); if (nc) o.notasCelda=Object.assign(o.notasCelda||{}, nc); o.marcas=o.marcas||{}; (u.marcar||[]).forEach(c=>o.marcas[c]=1); (u.desmarcar||[]).forEach(c=>delete o.marcas[c]); } d.semillas[u.id]=1; } }); }); return quitadas || antes!==JSON.stringify(Object.values(S.datos).map(d=>d&&d.semillas)); }
 aplicarSemillas();
 /* 10/12/2026: visita no hecha = 'Sin visita' (antes '????'); cuenta como hito hecho y se ve igual que una fecha */
 Object.values(S.datos).forEach(d=>((d&&d.obras)||[]).forEach(o=>{ if (o.visita==='Sin visita') o.visita='—';
