@@ -386,7 +386,9 @@ function subirNube(){ if (!NUBE.ok) return; clearTimeout(NUBE.cola); NUBE.cola=s
   const t=setTimeout(()=>estadoNube('la nube no responde: guardado en este navegador'),10000);
   const snap = await db.collection(NUBE.base).get(); clearTimeout(t);
   const docs={}; (snap.docs||snap||[]).forEach(d=>{ const x=d.data?d.data():d; docs[d.id||x.id]=x; });
-  const remTs = docs.meta ? (docs.meta.ts||0) : 0;
+  /* 17/12/2026: la hora de la nube es la MÁS NUEVA de todas sus partes (meta y cada empresa), no solo la de meta:
+     así un cambio hecho solo en una empresa (p. ej. por Claude) nunca lo tapa la copia vieja de este aparato */
+  const remTs = Math.max(0, ...Object.values(docs).map(x=>Number(x&&x.ts)||0));
   const sinSubir = S._sync && (S._ts||0) > S._sync;   /* este aparato tiene cambios que no llegaron a la nube */
   if (docs.meta && (remTs > (S._ts||0) || !S._sync || (sinSubir && remTs > S._sync))) {   /* manda la nube */
     if (sinSubir && remTs > S._sync){ try { localStorage.setItem(CLAVE+'_aparte_'+Date.now(), JSON.stringify(S)); } catch(e){} vista.toast='Este aparato tenía cambios sin subir y la nube tenía otros más nuevos: se carga la nube y lo de este aparato queda guardado aparte (avísame para recuperarlo).'; }
@@ -2137,13 +2139,13 @@ function grabarAsiento(){
   if (L.some(l=>(+l.d||0)&&(+l.h||0))) return alert('Cada línea va al Debe o al Haber, no a los dos.');
   const lin=L.map(l=>[l.c, Math.round(((+l.d||0)-(+l.h||0))*100)/100]);
   try {
-    if (ED.id){ const X=D().asientosApp, i=X.findIndex(a=>a[0]===ED.id); if (Math.abs(lin.reduce((t,l)=>t+l[1],0))>0.004) throw new Error('El asiento no cuadra.'); X[i]=[ED.id, ED.fecha, ED.concepto.trim(), X[i][3], lin]; D()._vApp=(D()._vApp||0)+1; guardar(); }
+    if (ED.id){ const X=D().asientosApp, i=X.findIndex(a=>a[0]===ED.id); { const b=bloqueo(X[i][1],X[i][4])||bloqueo(ED.fecha,lin); if (b) throw new Error(b); } if (Math.abs(lin.reduce((t,l)=>t+l[1],0))>0.004) throw new Error('El asiento no cuadra.'); X[i]=[ED.id, ED.fecha, ED.concepto.trim(), X[i][3], lin]; D()._vApp=(D()._vApp||0)+1; guardar(); }
     else nuevoAsiento(ED.fecha, ED.concepto.trim(), lin, pendX?(pendX.tipo||''):'Manual');
     if (pendX){ D().pendientes=pends().filter(x=>x!==pendX); guardar(); cerrar(); vista.toast='Contabilizado y quitado de pendientes.'; return ir('pendientes'); }
     cerrar(); CV.tab='diario'; CV.anio=+ED.fecha.slice(0,4); CV.q=''; CV.pag=1; ir('contable');
   } catch(e){ alert(e.message); }
 }
-function borrarAsiento(n){ if (!confirm('¿Borrar el asiento '+n+'? No se puede deshacer.')) return; const X=D().asientosApp; X.splice(X.findIndex(a=>a[0]===n),1);
+function borrarAsiento(n){ { const a=(D().asientosApp||[]).find(a=>a[0]===n), b=a&&bloqueo(a[1],a[4]); if (b) return alert(b); } if (!confirm('¿Borrar el asiento '+n+'? No se puede deshacer.')) return; const X=D().asientosApp; X.splice(X.findIndex(a=>a[0]===n),1);
   Object.values(D().fiscal||{}).forEach(f=>{ if (f.asiento===n) f.asiento=null; }); D()._vApp=(D()._vApp||0)+1; guardar(); cerrar(); pintar(); }
 /* ---------- Entrada rápida por banco: eliges el banco y metes los movimientos como en un Excel ---------- */
 const BQ={cta:'5720000003'};
@@ -2216,7 +2218,7 @@ function pegarExcel(){
 }
 function grabarBanco(){
   const R=borradorBanco(), ok=r=>r.f&&r.c&&r.cp&&nomCta(r.cp)&&((+r.e||0)>0)!==((+r.s||0)>0);
-  const L=R.filter(ok); if (!confirm(`Se van a grabar ${L.length} asientos contra ${nomCta(BQ.cta)}. ¿Seguimos?`)) return;
+  const L=R.filter(ok); { const b=bloqueoLista(L.map(r=>[r.f,[[BQ.cta],[r.cp]]])); if (b) return alert(b); } if (!confirm(`Se van a grabar ${L.length} asientos contra ${nomCta(BQ.cta)}. ¿Seguimos?`)) return;
   const hechos=[]; L.forEach(r=>{ const imp=Math.round(((+r.e||0)-(+r.s||0))*100)/100; hechos.push(nuevoAsiento(r.f, r.c, [[BQ.cta, imp],[r.cp, -imp]], 'Banco')); });
   D().borradorBanco[BQ.cta]=R.filter(r=>!ok(r)); guardar(); alert(`Grabados ${hechos.length} asientos: ${hechos[0]}${hechos.length>1?' a '+hechos[hechos.length-1]:''}. Los ves en el Diario.`); pintar();
 }
@@ -2240,6 +2242,7 @@ function pPendientes(){
      <div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn p" ${sel?'':'disabled'} onclick="contabilizarPend()">Contabilizar ${sel} marcado${sel===1?'':'s'}</button></div>`:'<p class="muted">No hay nada pendiente de contabilizar.</p>'}</section></main>`; }
 function contabilizarPend(){ const L=pends(), ok=L.filter(x=>x.ok!==false && Math.abs(x.lineas.reduce((t,l)=>t+l[1],0))<0.005 && x.lineas.every(l=>nomCta(l[0])));
   if (!ok.length) return alert('No hay pendientes marcados que cuadren.');
+  { const b=bloqueoLista(ok.map(x=>[x.fecha,x.lineas])); if (b) return alert(b); }
   if (!confirm(`Se van a contabilizar ${ok.length} asiento(s) en ${S.empresas[vista.emp].razon}. ¿Seguimos?`)) return;
   const n=ok.map(x=>nuevoAsiento(x.fecha, x.concepto, x.lineas, x.tipo||'')); D().pendientes=L.filter(x=>!ok.includes(x)); _pend=null; guardar();
   vista.toast=`Contabilizados ${n.length} asientos (${n[0]}${n.length>1?' a '+n[n.length-1]:''}).`; pintar(); }
@@ -2369,6 +2372,7 @@ function vistaSencillo(){ const d=expandirCta($('#as_d').value), h=expandirCta($
 function grabarSencillo(){ const f=$('#as_f').value, c=$('#as_c').value.trim(), d=expandirCta($('#as_d').value), h=expandirCta($('#as_h').value), i=Math.round((+$('#as_i').value||0)*100)/100;
   const falta=!f?'la fecha':!c?'el concepto':!nomCta(d||'x')?'una cuenta al debe que exista':!nomCta(h||'x')?'una cuenta al haber que exista':!(i>0)?'el importe':'';
   if (falta){ $('#as_prev').innerHTML=`<span style="color:#C00000">Falta ${falta}.</span>`; return; }
+  { const b=bloqueo(f,[[d],[h]]); if (b){ $('#as_prev').innerHTML=`<span style="color:#C00000">${esc(b)}</span>`; return; } }
   const n=nuevoAsiento(f,c,[[d,i],[h,-i]],'Sencillo'); vista.toast=`Grabado el asiento ${n}. Lo ves en Contabilidad › Diario.`; pintar(); }
 function pMulti(){ setTimeout(()=>{ if(!$('#modal')) editorAsiento(); },0);
   return `<main>${barraEmpresas()}<h1>Multiasiento</h1><div class="aviso">Asiento de varias líneas, con plantillas (factura recibida con IVA y retención, factura emitida, cobro, pago, gasto por banco), aviso de descuadre y "cuadrar en la última línea".</div><button class="btn p" onclick="editorAsiento()">+ Nuevo multiasiento</button></main>`; }
@@ -2494,7 +2498,49 @@ function CO(){ const K=vista.emp, C0=CONTAS[K]; if (!C0) return null; const X=D(
    El año sale del concepto (p. ej. «Dist resultado 2024») o, si no lo pone, es el año anterior al del asiento (la Junta aplica el resultado del año pasado). */
 function a129(L){ return L.map(a=>{ if (!a[4].some(l=>l[0]==='1290000000'||l[0]==='129')) return a; const m=String(a[2]).match(/\b(19|20)\d\d\b/); const y=m?m[0]:String(+a[1].slice(0,4)-1);
   return [a[0],a[1],a[2],a[3],a[4].map(l=>(l[0]==='1290000000'||l[0]==='129')?['129000'+y,l[1]]:l)]; }); }
+/* ===== Cierre de periodos (17/12/2026, pedido del usuario) =====
+   Año cerrado: no se mete, cambia ni borra ningún asiento con fecha de ese año o anteriores.
+   Trimestre de IVA cerrado: no se mete, cambia ni borra ningún asiento con IVA (472/477) de ese trimestre o anteriores.
+   Nada se cierra solo: sale un aviso en cadena para las tres empresas (AS, GV y GG) hasta cerrarlas todas.
+   Sociedades: aviso del año anterior desde el 1 de agosto (Impuesto sobre Sociedades presentado del 1 al 25 de julio).
+   Autónomo (GG): desde el 1 de julio (renta hasta el 30 de junio). Trimestres: pasado el plazo del 303/130 (20/4, 20/7, 20/10 y 30/1). */
+const EMPS_CIERRE=['AS','GV','GG'];
+function cierreDe(k){ const d=S.datos[k]=S.datos[k]||{}; d.cierres=d.cierres||{anio:0,trim:0,log:[]}; return d.cierres; }
+const trimClave=f=>{ const y=+String(f).slice(0,4), m=+String(f).slice(5,7); return y*10+Math.ceil(m/3); };
+const trimTxt=q=>`${q%10}.º trimestre ${Math.floor(q/10)}`;
+function bloqueo(fecha, lineas, k){ k=k||vista.emp; if (!EMPS_CIERRE.includes(k) || !fecha) return ''; const c=cierreDe(k), y=+String(fecha).slice(0,4);
+  if (c.anio && y<=c.anio) return `El año ${y} está cerrado en ${S.empresas[k]?S.empresas[k].razon:k}: no se pueden meter, cambiar ni borrar asientos de ese año. Si de verdad hace falta, reábrelo en Contabilidad › Cierres.`;
+  if (c.trim && (lineas||[]).some(l=>/^47[27]/.test(String(l[0]))) && trimClave(fecha)<=c.trim) return `El ${trimTxt(trimClave(fecha))} está cerrado para el IVA en ${S.empresas[k]?S.empresas[k].razon:k}: ese asiento lleva IVA. Mételo con fecha del trimestre abierto o reabre el trimestre en Contabilidad › Cierres.`;
+  return ''; }
+function bloqueoLista(L){ for (const [f,l] of L){ const b=bloqueo(f,l); if (b) return b; } return ''; }
+function hoyISO(){ return new Date().toISOString().slice(0,10); }
+function anioACerrar(k){ const h=hoyISO(), Y=+h.slice(0,4), corte=(k==='GG'?'-07-01':'-08-01'); return h>=Y+corte ? Y-1 : Y-2; }
+function trimACerrar(){ const h=hoyISO(), Y=+h.slice(0,4); if (h>Y+'-10-20') return Y*10+3; if (h>Y+'-07-20') return Y*10+2; if (h>Y+'-04-20') return Y*10+1; if (h>Y+'-01-30') return (Y-1)*10+4; return (Y-1)*10+3; }
+function cierresPendientes(){ const L=[]; EMPS_CIERRE.forEach(k=>{ if (!S.empresas[k] || !S.datos[k]) return; const c=cierreDe(k), Y=anioACerrar(k), q=trimACerrar();
+    if ((c.anio||0)<Y) L.push({k, tipo:'anio', hasta:Y}); if ((c.trim||0)<q && Math.floor(q/10)>(c.anio||0)) L.push({k, tipo:'trim', hasta:q}); });
+  return L.filter(x=>!(window._cierreLuego||[]).includes(x.k+x.tipo+x.hasta)); }
+function cerrarPeriodo(k, tipo, hasta){ const c=cierreDe(k);
+  if (tipo==='anio'){ c.anio=Math.max(c.anio||0,hasta); c.trim=Math.max(c.trim||0, hasta*10+4); } else c.trim=Math.max(c.trim||0,hasta);
+  c.log=(c.log||[]).concat([{f:new Date().toISOString(), accion:'cierra', tipo, hasta}]); guardar(); }
+function reabrirPeriodo(k, tipo){ const c=cierreDe(k), nom=S.empresas[k].razon;
+  const txt=tipo==='anio'?`el año ${c.anio}`:`el ${trimTxt(c.trim)} del IVA`;
+  if (!confirm(`¿Seguro que quieres REABRIR ${txt} en ${nom}?\n\nSe podrán volver a meter, cambiar y borrar asientos de ese periodo. Queda apuntado que lo has reabierto hoy.`)) return;
+  if (tipo==='anio'){ c.anio=c.anio-1; c.trim=Math.min(c.trim||0, c.anio*10+4); } else { const q=c.trim; c.trim=(q%10===1)?(Math.floor(q/10)-1)*10+4:q-1; }
+  c.log=(c.log||[]).concat([{f:new Date().toISOString(), accion:'reabre', tipo, hasta: tipo==='anio'?c.anio+1:c.trim}]); guardar(); pintar(); }
+function avisoCierre(){ if ($('#modal') || !NUBE.listo) return; const x=cierresPendientes()[0]; if (!x) return; const e=S.empresas[x.k];
+  const queda=cierresPendientes().length-1;
+  const que=x.tipo==='anio'? `el año <b>${x.hasta}</b>` : `el IVA hasta el <b>${trimTxt(x.hasta)}</b>`;
+  const porque=x.tipo==='anio'? (x.k==='GG'?'Ya ha pasado el plazo de la renta (30 de junio).':'Ya ha pasado el plazo del Impuesto sobre Sociedades (julio).') : 'Ya ha pasado el plazo del modelo 303'+(x.k==='GG'?' y del 130':'')+' de ese trimestre.';
+  const efecto=x.tipo==='anio'? `No se podrá meter, cambiar ni borrar ningún asiento con fecha de ${x.hasta} o anterior.` : `No se podrá meter, cambiar ni borrar ningún asiento con IVA con fecha de ese trimestre o anterior. Un gasto que llegue tarde se mete con fecha del trimestre abierto.`;
+  modal(`<h2 style="margin-top:0">🔒 Cerrar ${que} · ${esc(e.razon)}</h2>
+    <p>${porque} Si ya lo tienes todo comprobado y presentado, ciérralo para que nadie meta por error un asiento en ese periodo.</p>
+    <div class="aviso">${efecto} Si algún día hace falta, lo puedes reabrir tú en Contabilidad › Cierres.</div>
+    <div class="barra" style="justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn" onclick="(window._cierreLuego=window._cierreLuego||[]).push('${x.k+x.tipo+x.hasta}');cerrar();setTimeout(avisoCierre,300)">Ahora no</button>
+    <button class="btn p" onclick="cerrarPeriodo('${x.k}','${x.tipo}',${x.hasta});cerrar();vista.toast='Cerrado.';pintar();setTimeout(avisoCierre,300)">Cerrar ${x.tipo==='anio'?'el año '+x.hasta:'el '+trimTxt(x.hasta)}</button></div>
+    ${queda>0?`<div class="muted" style="margin-top:8px">Después te saldrá${queda>1?'n':''} ${queda} cierre${queda>1?'s':''} más.</div>`:''}`); }
+setInterval(()=>{ if (NUBE.listo && !window._avisoCierreHecho){ window._avisoCierreHecho=true; setTimeout(avisoCierre,1500); } }, 1000);
 function nuevoAsiento(fecha, concepto, lineas, tipo){
+  { const b=bloqueo(fecha, lineas); if (b) throw new Error(b); }
   const L=D().asientosApp=D().asientosApp||[]; const y=fecha.slice(2,4);
   const n=y+'P'+String(L.filter(a=>a[0].startsWith(y+'P')).length+1).padStart(5,'0');
   const suma=lineas.reduce((t,l)=>t+l[1],0); if (Math.abs(suma)>0.004) throw new Error('El asiento no cuadra por '+eur(suma));
@@ -2593,7 +2639,7 @@ function pConta(){
   const C=CO();
   if (!C) return `<main>${barraEmpresas()}<h1>Contabilidad · ${esc(S.empresas[vista.emp].razon)}</h1><div class="aviso">Aún no hay contabilidad cargada de esta empresa. Cuando me pases su DIARIO y sus CTAS de Datisa, se carga igual que AS.</div></main>`;
   const anios=[...new Set(C.asientos.map(a=>anioDe(a[1])))].sort();
-  const tabs=[['sumas','Sumas y saldos'],['diario','Diario'],['mayor','Mayor y extractos'],['balance','Balance'],['pyg','Pérdidas y ganancias'],['compro','Comprobaciones']];
+  const tabs=[['sumas','Sumas y saldos'],['diario','Diario'],['mayor','Mayor y extractos'],['balance','Balance'],['pyg','Pérdidas y ganancias'],['compro','Comprobaciones'],['cierres','🔒 Cierres']];
   const cab = `<main>${barraEmpresas()}<div class="barra"><h1>Contabilidad · ${esc(S.empresas[vista.emp].razon)}</h1>
     <span class="barra" style="gap:8px"><label class="muted">Ejercicio <select onchange="CV.anio=+this.value;CV.pag=1;CV.hasta='';pintar()">${anios.map(y=>`<option ${y===CV.anio?'selected':''}>${y}</option>`).join('')}</select></label>
     <label class="muted">Hasta fecha <input type="date" value="${CV.hasta}" min="${CV.anio}-01-01" max="${CV.anio}-12-31" onchange="CV.hasta=this.value;pintar()" style="min-height:32px"></label>
@@ -2678,6 +2724,19 @@ function pConta(){
         <h2 style="margin-top:12px">Patrimonio neto y pasivo</h2>${tabla3(D3.cols,fil(pas,-1)+`<tr style="background:var(--lt);font-weight:700"><td>129</td><td>Resultado del ejercicio en curso (cierre virtual)</td>${D3.res.map(v=>`<td class="n">${eur(v)}</td>`).join('')}</tr>`,`<tfoot><tr style="background:var(--lt);font-weight:700"><td colspan="2">Total patrimonio neto y pasivo</td>${TP.map(v=>`<td class="n">${eur(v)}</td>`).join('')}</tr></tfoot>`)}
         <div class="${TA.every((v,i)=>Math.abs(v-TP[i])<0.01)?'muted':'aviso'}" style="margin-top:8px">${TA.every((v,i)=>Math.abs(v-TP[i])<0.01)?'✔ Activo = Patrimonio neto + Pasivo en las tres columnas: el balance cuadra.':'Atención: el balance no cuadra en alguna columna.'}</div></section>`;
     }
+  }
+  if (CV.tab==='cierres'){
+    const fila=k=>{ const e=S.empresas[k]; if (!e||!S.datos[k]) return ''; const c=cierreDe(k);
+      return `<tr><td><b>${esc(e.razon)}</b><div class="muted">${k==='GG'?'Autónomo: aviso desde el 1 de julio':'Sociedad: aviso desde el 1 de agosto'}</div></td>
+      <td>${c.anio?`Cerrado hasta <b>${c.anio}</b> <button class="btn" style="min-height:30px" onclick="reabrirPeriodo('${k}','anio')">Reabrir ${c.anio}</button>`:'Ningún año cerrado'}
+        <button class="btn" style="min-height:30px" onclick="if(confirm('¿Cerrar el año ${(c.anio||anioACerrar(k)-1)+1} en ${esc(e.razon).replace(/'/g,'')}?')){cerrarPeriodo('${k}','anio',${(c.anio||anioACerrar(k)-1)+1});pintar()}">Cerrar ${(c.anio||anioACerrar(k)-1)+1}</button></td>
+      <td>${c.trim?`Cerrado hasta el <b>${trimTxt(c.trim)}</b> <button class="btn" style="min-height:30px" onclick="reabrirPeriodo('${k}','trim')">Reabrir</button>`:'Ningún trimestre cerrado'}</td></tr>`; };
+    const log=EMPS_CIERRE.flatMap(k=>(S.datos[k]&&S.datos[k].cierres&&S.datos[k].cierres.log||[]).map(l=>({k,...l}))).sort((a,b)=>b.f.localeCompare(a.f)).slice(0,30);
+    cuerpo=`<section class="card"><h2 style="margin-top:0">🔒 Cierres de periodos</h2>
+      <div class="muted">Un año cerrado no deja meter, cambiar ni borrar asientos de ese año ni de los anteriores. Un trimestre de IVA cerrado no deja tocar asientos con IVA de ese trimestre. Nada se cierra solo: cuando toca, te sale un aviso en cadena para las tres empresas.</div>
+      <div class="tabla" style="margin-top:8px"><table><thead><tr><th>Empresa</th><th>Año</th><th>IVA por trimestres</th></tr></thead><tbody>${EMPS_CIERRE.map(fila).join('')}</tbody></table></div>
+      ${cierresPendientes().length||((window._cierreLuego||[]).length)?`<div class="barra" style="margin-top:8px"><button class="btn p" onclick="window._cierreLuego=[];avisoCierre()">Ver los avisos de cierre pendientes</button></div>`:''}</section>
+      <section class="card" style="margin-top:10px"><h2 style="margin-top:0">Registro</h2>${log.length?`<div class="tabla"><table><thead><tr><th>Fecha</th><th>Empresa</th><th>Qué</th></tr></thead><tbody>${log.map(l=>`<tr><td>${fechaCorta(l.f.slice(0,10))}</td><td>${esc(S.empresas[l.k]?S.empresas[l.k].razon:l.k)}</td><td>${l.accion==='cierra'?'Cierra':'Reabre'} ${l.tipo==='anio'?'el año '+l.hasta:'el IVA hasta el '+trimTxt(l.hasta)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">Todavía no se ha cerrado nada.</div>'}</section>`;
   }
   if (CV.tab==='compro'){
     const desc=C.asientos.filter(a=>Math.abs(a[4].reduce((t,l)=>t+l[1],0))>0.004).length;
