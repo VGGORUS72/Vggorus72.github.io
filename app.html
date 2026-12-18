@@ -2183,6 +2183,15 @@ function aplicarPlantilla(){
   if (P==='gasto'){ const gas=expandirCta(F.gas); if(!gas) return alert('Pon la cuenta de gasto.'); L=[{c:gas,d:base,h:''},{c:F.ban,d:'',h:base}]; con=nomCta(gas); }
   ED.lin=L; if (!ED.concepto) ED.concepto=con; pintarEditor();
 }
+/* 18/12/2026 (lo tiene Holded y nos pasó con la Fra 80): aviso de factura repetida = mismo «Ntra Fra N» o «Su Fra N», mismo año y mismo cliente o proveedor */
+function claveFra(a){ const m=String(a[2]||'').trim().toUpperCase().match(/^(NTRA|SU)\s+FRA\.?\s*(\S+)$/); if (!m) return null;
+  const c=((a[4]||[]).find(l=>/^(430|400|410)/.test(l[0]))||[])[0]||''; return anioDe(a[1])+'|'+m[1]+'|'+m[2]+'|'+c; }
+/* un asiento y su contraasiento (mismo importe con el signo cambiado) se anulan: no cuentan como repetidos */
+const impFra = a => Math.round((((a[4]||[]).find(l=>/^(430|400|410)/.test(l[0]))||[0,0])[1])*100);
+function sinAnulados(L){ const R=L.slice(); for (let i=0;i<R.length;i++) for (let j=i+1;j<R.length;j++) if (impFra(R[i])===-impFra(R[j])){ R.splice(j,1); R.splice(i,1); i=-1; break; } return R; }
+function repetidosDe(a, sin){ const k=claveFra(a); if (!k) return []; return sinAnulados(CO().asientos.filter(x=>x[0]!==sin && x[0]!==a[0] && claveFra(x)===k)); }
+function textoRepetidos(R){ return R.map(x=>`${x[0]} · ${fechaCorta(x[1])} · ${x[2]} · ${eur(Math.abs((x[4].find(l=>/^(430|400|410)/.test(l[0]))||[0,0])[1]))} €`).join('\n'); }
+function gruposRepetidos(){ const G={}; CO().asientos.forEach(a=>{ const k=claveFra(a); if (k) (G[k]=G[k]||[]).push(a); }); return Object.values(G).map(sinAnulados).filter(g=>g.length>1); }
 function grabarAsiento(){
   leerEditor(); const L=ED.lin.filter(l=>l.c||+l.d||+l.h);
   const pendX=ED.pend;
@@ -2191,6 +2200,7 @@ function grabarAsiento(){
   const mal=L.filter(l=>l.c.length!==10||!nomCta(l.c)); if (mal.length) return alert('Revisa estas subcuentas: '+mal.map(l=>l.c||'(vacía)').join(', '));
   if (L.some(l=>(+l.d||0)&&(+l.h||0))) return alert('Cada línea va al Debe o al Haber, no a los dos.');
   const lin=L.map(l=>[l.c, Math.round(((+l.d||0)-(+l.h||0))*100)/100]);
+  { const R=repetidosDe([ED.id||'', ED.fecha, ED.concepto.trim(), '', lin], ED.id); if (R.length && !confirm('Ojo: ya hay '+(R.length>1?R.length+' asientos':'un asiento')+' con la misma factura, el mismo año y el mismo cliente o proveedor:\n\n'+textoRepetidos(R)+'\n\n¿Grabar igualmente?')) return; }
   try {
     if (ED.id){ const X=D().asientosApp, i=X.findIndex(a=>a[0]===ED.id); { const b=bloqueo(X[i][1],X[i][4])||bloqueo(ED.fecha,lin); if (b) throw new Error(b); } if (Math.abs(lin.reduce((t,l)=>t+l[1],0))>0.004) throw new Error('El asiento no cuadra.'); X[i]=[ED.id, ED.fecha, ED.concepto.trim(), X[i][3], lin]; D()._vApp=(D()._vApp||0)+1; guardar(); }
     else nuevoAsiento(ED.fecha, ED.concepto.trim(), lin, pendX?(pendX.tipo||''):'Manual');
@@ -2296,6 +2306,9 @@ function pPendientes(){
 function contabilizarPend(){ const L=pends(), ok=L.filter(x=>x.ok!==false && Math.abs(x.lineas.reduce((t,l)=>t+l[1],0))<0.005 && x.lineas.every(l=>nomCta(l[0])));
   if (!ok.length) return alert('No hay pendientes marcados que cuadren.');
   { const b=bloqueoLista(ok.map(x=>[x.fecha,x.lineas])); if (b) return alert(b); }
+  { const av=ok.map(x=>{ const R=repetidosDe(['', x.fecha, x.concepto, '', x.lineas]); return R.length?x.concepto+' ya está en: '+R.map(r=>r[0]).join(', '):''; }).filter(Boolean);
+    const K={}; ok.forEach(x=>{ const k=claveFra(['',x.fecha,x.concepto,'',x.lineas]); if (k){ if (K[k]) av.push(x.concepto+' va dos veces en estos pendientes'); K[k]=1; } });
+    if (av.length && !confirm('Ojo, posibles facturas repetidas:\n\n'+av.join('\n')+'\n\n¿Contabilizar igualmente?')) return; }
   if (!confirm(`Se van a contabilizar ${ok.length} asiento(s) en ${S.empresas[vista.emp].razon}. ¿Seguimos?`)) return;
   const n=ok.map(x=>nuevoAsiento(x.fecha, x.concepto, x.lineas, x.tipo||'')); D().pendientes=L.filter(x=>!ok.includes(x)); _pend=null; guardar();
   vista.toast=`Contabilizados ${n.length} asientos (${n[0]}${n.length>1?' a '+n[n.length-1]:''}).`; pintar(); }
@@ -2834,6 +2847,7 @@ function pConta(){
     cuerpo = `<section class="card"><h2>Comprobaciones</h2><div class="tabla"><table><tbody>
       <tr><td>Asientos descuadrados (Debe ≠ Haber)</td><td class="n" style="font-weight:700;color:${desc?'#C00000':'#2E7D32'}">${desc?desc:'0 ✔'}</td></tr>
       <tr><td>Subcuentas del diario sin nombre en el plan</td><td class="n" style="font-weight:700;color:${sinNom.length?'#C00000':'#2E7D32'}">${sinNom.length?sinNom.join(', '):'0 ✔'}</td></tr>
+      ${(()=>{ const G=gruposRepetidos(); return `<tr><td>Posibles facturas repetidas (mismo nº, año y cliente o proveedor)</td><td class="n" style="font-weight:700;color:${G.length?'#C00000':'#2E7D32'};white-space:normal">${G.length?G.map(g=>g.map(a=>`<a href="#" onclick="verAsiento('${a[0]}');return false">${a[0]}</a>`).join(' = ')+' ('+esc(g[0][2])+')').join('<br>'):'0 ✔'}</td></tr>`; })()}
       <tr><td>Último asiento cargado</td><td class="n">${ult[0]} · ${fechaCorta(ult[1])}</td></tr>
       <tr><td>Pendiente de cobro en contabilidad (saldo de la 430)</td><td class="n" style="font-weight:700">${eur(tcli)} €</td></tr>
       <tr><td>Pendiente de cobro en el control de obra</td><td class="n" style="font-weight:700">${eur(pend)} €</td></tr>
