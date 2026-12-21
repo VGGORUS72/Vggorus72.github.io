@@ -1347,7 +1347,8 @@ async function dpSubir(){ const S=DP.sub; if (!S||S.enMarcha) return; S.enMarcha
       const {_f,...ficha}=c; await window.docsNube.ficha(ficha); S.hechos++; } catch(e){ S.fallos.push(c.origen+': '+(e.message||e)); }
       const el=document.getElementById('dp_prog'); if (el) el.textContent=`${S.hechos+S.fallos.length} de ${S.lista.length}`; } };
   await Promise.all([uno(),uno(),uno()]); S.enMarcha=false; S.fin=true; DP.docs=null; dpCargar(); pintar(); }
-async function dpAbrir(ruta){ try { const u=await window.docsNube.url(ruta); window.open(u,'_blank'); } catch(e){ alert('No se pudo abrir: '+(e.message||e)); } }
+/* 21/12/2026: los documentos que entran por el correo se guardan como enlace al correo de Gmail (se abre el correo con su adjunto) */
+async function dpAbrir(ruta){ if (/^https:\/\/mail\.google\.com\//.test(String(ruta||''))) { window.open(ruta,'_blank'); return; } try { const u=await window.docsNube.url(ruta); window.open(u,'_blank'); } catch(e){ alert('No se pudo abrir: '+(e.message||e)); } }
 function pDocsSubir(){
   const S=DP.sub; const web=!!window.docsNube;
   if (web&&DP.docs==null&&!DP.cargando) setTimeout(dpCargar,0);
