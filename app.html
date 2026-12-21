@@ -151,6 +151,19 @@ nav .m.sub{padding:8px 12px 8px 26px;font-size:13px}
   main{padding:12px}
   .app.ancho main{padding:12px}
 }
+.pchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0 10px}
+.pchips .chip{border:1.5px solid var(--c2);background:#fff;cursor:pointer;font-family:Arial}
+.pchips .chip.off{border-color:#C9D6D7;color:#8A9897;background:#fff}
+.pkpis{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px}
+.pk{padding:12px 14px!important;border-top:4px solid var(--c2)}.pk .v{font-size:22px}.pk.ro{border-top-color:#C0392B}.pk.am{border-top-color:#E0A93A}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pcard h2{margin:0 0 8px;font-size:16px;color:var(--c1)}
+.pfila{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #EEF2F2;font-size:14px}
+.pfila:last-child{border-bottom:0}.pfila b{white-space:nowrap}.pfila.click{cursor:pointer}.pfila.click:hover{background:var(--lt)}
+.pfila .neg{color:#C0392B}.pfila .pos{color:#1E7B34}.pfila .am{color:#8A5A00}
+.pk.click,.pfila.click{cursor:pointer}
+@media (max-width:1100px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){.pkpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pgrid{grid-template-columns:1fr}.pk .v{font-size:17px}}
 @media (max-width:820px){
   body{font-size:15px}
   h1{font-size:19px}h2{font-size:16px}
@@ -464,12 +477,13 @@ function totCO(L){ const nu=v=>Number(v)||0, bn=o=>(o.presup||o.coste)?nu(o.pres
 /* ---------- navegación ---------- */
 /* dentro de la página privada de Claude no hay ventanas de aviso: se muestran abajo y se da por confirmado */
 try { if (window.top!==window.self){ window.alert=m=>{ const t=document.createElement('div'); t.className='toast'; t.textContent=m; document.body.appendChild(t); setTimeout(()=>t.remove(),6000); }; window.confirm=()=>true; } } catch(e){}
-let vista = {pant:'inicio', emp:S.ultimaEmpresa, filtro:{q:'',cli:'',est:'vivas'}};
+let vista = {pant:'panel', emp:S.ultimaEmpresa, filtro:{q:'',cli:'',est:'vivas'}};
 if (window.AVISO_SEM) vista.toast=window.AVISO_SEM;
 /* 08/12/2026: el programa recuerda en qué pantalla estabas; si la página se recarga, no te devuelve al control de obra */
 const CLAVE_VISTA='mz_vista_v1';
 function recordarVista(){ try { localStorage.setItem(CLAVE_VISTA, JSON.stringify({v:{pant:vista.pant,emp:vista.emp,tipo:vista.tipo,id:vista.id,grupo:vista.grupo,filtro:vista.filtro,empGeneral:vista.empGeneral}, pz:(typeof PZ!=='undefined'?PZ.id:null), y:window.scrollY, t:Date.now()})); } catch(e){} }
-function restaurarVista(){ try { const r=JSON.parse(localStorage.getItem(CLAVE_VISTA)); if (!r||!r.v||!r.v.pant) return; Object.assign(vista, r.v); if (r.pz && typeof PZ!=='undefined') PZ.id=r.pz; vista._y=r.y||0; } catch(e){} }
+/* 21/12/2026: al entrar al programa sale el Panel de control; solo si la página se recarga (menos de 30 minutos) vuelve a la pantalla en la que estabas */
+function restaurarVista(){ try { const r=JSON.parse(localStorage.getItem(CLAVE_VISTA)); if (!r||!r.v||!r.v.pant) return; if (!r.t || Date.now()-r.t>30*60*1000) return; Object.assign(vista, r.v); if (r.pz && typeof PZ!=='undefined') PZ.id=r.pz; vista._y=r.y||0; } catch(e){} }
 function ir(p, extra){ vista.menu=false; if (p!==vista.pant && (p==='clientes'||p==='proveedores')) { vista.qt=''; vista.gremio=''; } Object.assign(vista, {pant:p}, extra||{}); pintar(); window.scrollTo(0,0); recordarVista(); }
 window.addEventListener('beforeunload', recordarVista); document.addEventListener('visibilitychange', ()=>{ if (document.hidden) recordarVista(); });
 function D(){ return S.datos[vista.emp]; }
@@ -477,6 +491,7 @@ function nomPanel(k){ return (S.empresas[k||vista.emp].nombrePanel||'').trim() |
 
 const HECHAS=['px_costes','px_rentab','px_cobrospagos','px_n43','px_prevision','px_cierre','px_docs'];
 const MENU = [
+  {g:'panel', t:'Panel de control', sub:[['panel','Panel de control']]},
   {g:'bi', t:'Control de obra', sub:[['inicio','Control de obra'],['historico','Histórico (años anteriores)']]},
   {g:'crm', t:'Gestión', sub:[['clientes','Clientes'],['presupuestos','Presupuestos a clientes'],['proveedores','Proveedores y acreedores'],['articulos','Artículos y familias']]},
   {g:'costes', t:'Análisis de costes', sub:[['px_costes','Costes por obra'],['px_rentab','Rentabilidad']]},
@@ -1118,6 +1133,99 @@ function pPrevision(){
         <td><div style="height:12px;border-radius:3px;width:${Math.round(Math.abs(w.fin)/max*170)}px;background:${w.fin<0?'#E57373':'var(--c1)'}"></div></td></tr>`).join('')}</tbody></table></div>
     <h2 style="margin:14px 0 6px">Impuestos que entran en la previsión</h2>${tablaImpuestos()}
     <div class="muted" style="margin-top:6px">Parte del saldo de los bancos en la contabilidad y suma los cobros y pagos del calendario de cobros y pagos (lo vencido se mete en la primera semana). Aún no incluye nóminas, Seguridad Social, alquileres ni cuotas fijas: se añadirán como pagos periódicos.</div></section></main>`;
+}
+
+/* ================= Panel de control (21/12/2026) =================
+   Pantalla principal al entrar al programa. Solo lo vivo: nada de lo aparcado (tieneCod false) ni lo anulado.
+   Cobros pendientes con IVA. Sin control horario ni costes de personal. Cada cifra abre su detalle.
+   Cada aparato recuerda qué bloques quieres ver. */
+const PANEL_BLOQUES=[['resumen','Resumen'],['teso','Tesorería'],['obras','Obras'],['pres','Presupuestos'],['costes','Costes'],['ind','Indicadores'],['cal','Obras en marcha'],['avisos','Avisos']];
+function panelVer(){ try { const v=JSON.parse(localStorage.getItem('mz_panel_v1')); if (v&&typeof v==='object') return v; } catch(e){} return {}; }
+function panelTog(k){ const v=panelVer(); v[k]=v[k]===false; try { localStorage.setItem('mz_panel_v1', JSON.stringify(v)); } catch(e){} pintar(); }
+const r2e = v => Math.round((Number(v)||0)*100+1e-7)/100;  /* redondeo al céntimo, mitad hacia arriba */
+function panelIr(est){ ir('inicio',{filtro:Object.assign({},vista.filtro,{est, q:'', cli:''})}); }
+function datosPanel(){
+  const hoyS=isoD(HOY), y=String(HOY.getFullYear());
+  const ob=(D().obras||[]).filter(o=>!anulada(o));
+  const vivas=ob.filter(o=>o.tieneCod!==false);
+  /* cobros pendientes: facturas sin cobrar del control de obra (Vto/Fra en rojo), con IVA */
+  const cob=[]; vivas.forEach(o=>facturasDe(o).filter(f=>!f.cobro).forEach(f=>{ const b=Number(f.importe!=null?f.importe:(o.fact||o.presup))||0; if (!b) return;
+    const v=esF(f.vto)?String(f.vto).slice(0,10):(esF(o.vto)?String(o.vto).slice(0,10):''); cob.push({o, num:f.num||o.fra, base:b, tot:r2e(b+r2e(b*0.21)), vto:v, ven:!!v&&v<hoyS}); }));
+  const est=o=>estado(o).t;
+  const termSF=vivas.filter(o=>aprobada(o) && est(o)==='Terminada sin facturar');   /* solo lo aprobado: las cortesías no se facturan */
+  const curso=vivas.filter(o=>aprobada(o) && est(o).startsWith('En curso'));
+  const porFact=o=>Math.max(0,(Number(o.presup)||0)-(Number(o.fact)||0));
+  const enviados=vivas.filter(o=>!aprobada(o) && esF(o.presu) && !/^no\b/i.test(String(o.acepta||'').trim()));
+  const vivoObras=[...termSF,...curso];
+  /* contabilidad: bancos, pagos pendientes e impuestos */
+  let banco=null, ultBanco='', pagos=[], imps=[], ultAs='';
+  if (CO()){ banco=0; for (const a of CO().asientos){ if (a[1]>ultAs) ultAs=a[1]; for (const [c,v] of a[4]) if (c.startsWith('572')){ banco+=v; if (a[1]>ultBanco) ultBanco=a[1]; } }
+    pagos=abiertas(['400','410'],-1).filter(x=>!x.cta.startsWith('4009')); try { imps=impPagables().filter(x=>x.imp>0.004); } catch(e){ imps=[]; } }
+  const sinTeso=S.empresas[vista.emp].tesoreria==='102';
+  /* indicadores del año: obras aprobadas cuyo año (final, inicio, aceptación…) es el actual */
+  const delAnio=ob.filter(o=>cuenta(o) && String(anioObra(o))===y);
+  const factAnio=sumA(delAnio,o=>o.fact), presAnio=sumA(delAnio,o=>o.presup), cosAnio=sumA(delAnio,o=>o.coste);
+  return {hoyS,y,ob,vivas,cob,termSF,curso,porFact,enviados,vivoObras,banco,ultBanco,ultAs,pagos,imps,sinTeso,delAnio,factAnio,presAnio,cosAnio};
+}
+function pPanel(){
+  const P=datosPanel(), V=panelVer(), ver=k=>V[k]!==false, E=S.empresas[vista.emp];
+  const tCob=sumA(P.cob,x=>x.tot), venc=P.cob.filter(x=>x.ven), tVen=sumA(venc,x=>x.tot);
+  const tPag=sumA(P.pagos,x=>x.imp), tImp=sumA(P.imps,x=>x.imp);
+  const tTerm=sumA(P.termSF,P.porFact), tCurso=sumA(P.curso,P.porFact), tEnv=sumA(P.enviados,o=>o.presup);
+  const cosViv=sumA(P.vivoObras,o=>o.coste), impViv=sumA(P.vivoObras,o=>o.presup);
+  const fila=(t,v,on,cls='')=>`<div class="pfila${on?' click':''}" ${on?`onclick="${on}"`:''}><span>${t}</span><b class="${cls}">${v}</b></div>`;
+  const K=(t,v,s,on,c='')=>`<div class="card kpi pk ${c}${on?' click':''}" ${on?`onclick="${on}"`:''}><div class="t">${t}</div><div class="v">${v}</div><div class="muted">${s}</div></div>`;
+  const nomO=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}`;
+  const blq=[];
+  if (ver('resumen')) blq.push(`<div class="kpis pkpis">
+    ${K('Cobros pendientes (con IVA)', eur(tCob)+' €', `${P.cob.length} factura(s)${venc.length?` · <b style="color:#C00000">${venc.length} vencida(s): ${eur(tVen)} €</b>`:''}`, "panelIr('Pendiente de cobro')")}
+    ${CO()?K('Pagos pendientes', eur(tPag)+' €', `Proveedores y acreedores · contabilidad hasta ${fecha(P.ultAs)}`, "ir('px_cobrospagos')", 'ro'):''}
+    ${K('Obras por facturar', `${P.termSF.length+P.curso.length} · ${eur(tTerm+tCurso)} €`, `${P.termSF.length} terminada(s) sin factura · ${P.curso.length} en curso (sin IVA)`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
+    ${K('Presupuestos sin respuesta', `${P.enviados.length} · ${eur(tEnv)} €`, 'Enviados y vivos (sin los aparcados)', "ir('presupuestos')")}
+  </div>`);
+  const cards=[];
+  if (ver('teso')) cards.push(`<section class="card pcard"><h2>Tesorería</h2>${P.sinTeso?`<div class="muted">En ${esc(E.razon)} no se lleva banco: cobros y pagos contra la 102 del titular.</div>`:''}
+    ${P.banco!=null&&!P.sinTeso?fila(`Bancos (572) <span class="muted">último apunte ${fecha(P.ultBanco)}</span>`, eur(P.banco)+' €', "ir('contable')"):''}
+    ${fila('+ Cobros pendientes (con IVA)', eur(tCob)+' €', "panelIr('Pendiente de cobro')", 'pos')}
+    ${CO()?fila('− Pagos pendientes', eur(tPag)+' €', "ir('px_cobrospagos')", 'neg'):''}
+    ${CO()?fila('− Impuestos a pagar', eur(tImp)+' €', "ir('fiscal')", 'neg'):''}
+    ${P.banco!=null&&!P.sinTeso?fila('<b>Saldo previsto</b>', eur(P.banco+tCob-tPag-tImp)+' €', "ir('px_prevision')"):''}
+    ${P.imps.slice(0,3).map(x=>`<div class="muted">· ${esc(x.m)} ${esc(x.per)}${x.est?' (estimado)':''}: ${eur(x.imp)} € hasta el ${fecha(x.lim)}</div>`).join('')}
+    ${CO()?`<div class="muted" style="margin-top:6px">Bancos, pagos e impuestos salen de la contabilidad (Datisa manda); los cobros, del control de obra.</div>`:''}</section>`);
+  if (ver('obras')) cards.push(`<section class="card pcard"><h2>Obras <small class="muted">solo lo vivo</small></h2>
+    ${fila('Terminadas sin facturar', `${P.termSF.length} · ${eur(tTerm)} €`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
+    ${fila('En curso', `${P.curso.length} · ${eur(tCurso)} €`, "panelIr('En curso')")}
+    ${fila('Pendientes de cobro', `${P.cob.length} · ${eur(tCob)} €`, "panelIr('Pendiente de cobro')")}
+    ${P.termSF.slice(0,6).map(o=>fila(nomO(o), eur(P.porFact(o))+' €', `editarObra('${o.id}')`)).join('')}</section>`);
+  if (ver('pres')) cards.push(`<section class="card pcard"><h2>Presupuestos <small class="muted">enviados sin respuesta</small></h2>
+    ${P.enviados.length?P.enviados.slice().sort((a,b)=>String(b.presu).localeCompare(String(a.presu))).slice(0,8).map(o=>fila(`${fechaCorta(o.presu)} · ${o.nPresup?esc(o.nPresup)+' · ':''}${nomO(o)}`, o.presup?eur(o.presup)+' €':'sin importe', `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay presupuestos vivos esperando respuesta.</div>'}
+    ${P.enviados.length>8?`<div class="muted">y ${P.enviados.length-8} más</div>`:''}</section>`);
+  if (ver('costes') && P.vivoObras.length) cards.push(`<section class="card pcard"><h2>Costes <small class="muted">obras vivas</small></h2>
+    ${fila('Importe aprobado de lo vivo', eur(impViv)+' €', "panelIr('En curso')")}
+    ${fila('Coste previsto', eur(cosViv)+' €', "ir('px_costes')", 'neg')}
+    ${fila('Beneficio previsto', eur(impViv-cosViv)+' €', "ir('px_rentab')", impViv-cosViv<0?'neg':'pos')}
+    ${fila('% margen previsto', impViv?Math.round((impViv-cosViv)/impViv*100)+' %':'—', "ir('px_rentab')")}</section>`);
+  if (ver('ind')) cards.push(`<section class="card pcard"><h2>Indicadores ${P.y} <small class="muted">obras aprobadas</small></h2>
+    ${fila('Obras del año', String(P.delAnio.length), "panelIr('todas')")}
+    ${fila('Facturado (sin IVA)', eur(P.factAnio)+' €', "ir('emitidas')")}
+    ${fila('Importe aprobado', eur(P.presAnio)+' €', "ir('px_rentab')")}
+    ${fila('Beneficio (importe − coste)', eur(P.presAnio-P.cosAnio)+' €', "ir('px_rentab')", P.presAnio-P.cosAnio<0?'neg':'pos')}
+    ${fila('% margen', P.presAnio?Math.round((P.presAnio-P.cosAnio)/P.presAnio*100)+' %':'—', "ir('px_rentab')")}</section>`);
+  if (ver('cal')) { const L=P.curso.slice().sort((a,b)=>String(a.inicio||'9').localeCompare(String(b.inicio||'9')));
+    cards.push(`<section class="card pcard"><h2>Obras en marcha <small class="muted">inicio y final del control de obra</small></h2>
+    ${L.length?L.slice(0,10).map(o=>fila(nomO(o), `${o.inicio?fechaCorta(o.inicio):'—'} → ${esF(o.final)?fechaCorta(o.final):'sin final'}`, `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay obras en curso.</div>'}</section>`); }
+  if (ver('avisos')) { const av=[]; const nPend=(D().pendientes||[]).length, nAv=P.vivas.filter(tieneAviso).length;
+    if (venc.length) av.push(fila(`<b style="color:#C00000">Facturas vencidas sin cobrar</b>`, `${venc.length} · ${eur(tVen)} €`, "panelIr('Pendiente de cobro · vencida')", 'neg'));
+    if (P.termSF.length) av.push(fila('Obras terminadas sin facturar', String(P.termSF.length), "panelIr('Terminada sin facturar')"));
+    if (nAv) av.push(fila('Celdas con aviso en el control de obra', String(nAv), "panelIr('avisos')"));
+    if (nPend) av.push(fila('Asientos pendientes de contabilizar', String(nPend), "ir('pendientes')"));
+    venc.slice().sort((a,b)=>a.vto.localeCompare(b.vto)).slice(0,5).forEach(x=>av.push(`<div class="muted">· Fra ${esc(x.num)} ${nomO(x.o)} · venció el ${fecha(x.vto)} · ${eur(x.tot)} €</div>`));
+    cards.push(`<section class="card pcard"><h2>Avisos</h2>${av.join('')||'<div class="muted">Sin avisos.</div>'}</section>`); }
+  return `<main>${barraEmpresas()}
+    <div class="barra"><h1>Panel de control</h1><span class="muted">${esc(E.razon)} · ${fecha(P.hoyS)}</span></div>
+    <div class="pchips"><span class="muted">Mostrar:</span>${PANEL_BLOQUES.map(([k,t])=>`<button class="chip ${ver(k)?'':'off'}" onclick="panelTog('${k}')">${t}</button>`).join('')}</div>
+    ${blq.join('')}<div class="pgrid">${cards.join('')}</div>
+    <div class="muted" style="margin-top:10px">Solo lo vivo: no salen los presupuestos aparcados ni lo ligado a ellos. Pulsa cualquier cifra para ver el detalle.</div></main>`;
 }
 
 /* ---------- Cierre virtual ---------- */
@@ -3522,7 +3630,7 @@ function pintarYa(){
     const cuerpo = p==='gIva'?pGIva():p==='gFirma'?pGFirma():p==='gPlantillas'?pGPlantillas():p==='gCopias'?`<main>${cabGeneral('Seguridad y copias')}${pCopia()}</main>`:pGeneral();
     html = `${barraMovil()}<div class="velo ${vista.menu?'on':''}" onclick="vista.menu=false;pintar()"></div><div class="app">${menuGeneral()}${cuerpo}</div>`;
   } else {
-    const cuerpo = p==='pendientes'?pPendientes():p==='articulos'?pArticulos():p==='n43'?pN43():p==='n43reglas'?pReglas():p==='asSencillo'?pSencillo():p==='asMulti'?pMulti():p==='banco'?pBanco():p==='amort'?pAmort():p==='fiscal'?pFiscal():(p==='emitidas'||p==='recibidas')?pFacturas(p):p==='presupuestos'?pPres():p==='contable'?pConta():p==='inicio'?pInicio():p==='clientes'?pTerceros('clientes'):p==='proveedores'?pTerceros('proveedores'):p==='ficha'?pFicha():p==='px_costes'?pCostes():p==='historico'?pHistorico():p==='presEdit'?pPresEdit():p==='px_rentab'?pRentab():p==='px_cobrospagos'?pCobrosPagos():p==='px_n43'?pBancos():p==='px_prevision'?pPrevision():p==='px_cierre'?pCierre():p==='px_docs'?pDocsProv():p==='docsProv'?pDocsProv('prov'):p==='docsCli'?pDocsProv('cli'):p==='docsSubir'?pDocsSubir():pProximo();
+    const cuerpo = p==='pendientes'?pPendientes():p==='articulos'?pArticulos():p==='n43'?pN43():p==='n43reglas'?pReglas():p==='asSencillo'?pSencillo():p==='asMulti'?pMulti():p==='banco'?pBanco():p==='amort'?pAmort():p==='fiscal'?pFiscal():(p==='emitidas'||p==='recibidas')?pFacturas(p):p==='presupuestos'?pPres():p==='contable'?pConta():p==='panel'?pPanel():p==='inicio'?pInicio():p==='clientes'?pTerceros('clientes'):p==='proveedores'?pTerceros('proveedores'):p==='ficha'?pFicha():p==='px_costes'?pCostes():p==='historico'?pHistorico():p==='presEdit'?pPresEdit():p==='px_rentab'?pRentab():p==='px_cobrospagos'?pCobrosPagos():p==='px_n43'?pBancos():p==='px_prevision'?pPrevision():p==='px_cierre'?pCierre():p==='px_docs'?pDocsProv():p==='docsProv'?pDocsProv('prov'):p==='docsCli'?pDocsProv('cli'):p==='docsSubir'?pDocsSubir():pProximo();
     html = `${barraMovil()}<div class="velo ${vista.menu?'on':''}" onclick="vista.menu=false;pintar()"></div><div class="app ${vista.ancho&&p==='inicio'?'ancho':''}">${menuEmpresa()}${cuerpo}</div>`;
   }
   document.documentElement.dataset.emp = p.startsWith('g') ? (vista.empGeneral||vista.emp) : vista.emp;
@@ -3533,7 +3641,7 @@ function pintarYa(){
 document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !window._vinc) cerrar(); });
 vista.emp = S.ultimaEmpresa || 'AS';
 restaurarVista();  /* vuelve a la pantalla en la que estabas */
-if (vista.pant && vista.pant!=='inicio'){ pintar(); setTimeout(()=>window.scrollTo(0,vista._y||0),50); } else ir('inicio');
+if (vista.pant && vista.pant!=='panel'){ pintar(); setTimeout(()=>window.scrollTo(0,vista._y||0),50); } else ir('panel');
 </script>
 <script type="text/plain" id="lib_pdf">/** @license
  *
