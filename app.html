@@ -500,7 +500,7 @@ const MENU = [
      ['-','Asientos'],['pendientes','Pendientes de contabilizar'],['n43','Importar banco (Excel)'],['asSencillo','Asiento sencillo'],['asMulti','Multiasiento'],['n43reglas','Reglas del banco'],
      ['-','Contabilidad'],['contable','Diario, mayor y balances'],['fiscal','Fiscal (impuestos)'],['amort','Amortizaciones (inmovilizado)'],['px_cierre','Cierre virtual']]},
   {g:'rm', t:'Registro Mercantil', sub:[['px_rm_cuentas','Cuentas anuales'],['px_rm_deposito','Depósito de cuentas']]},
-  {g:'doc', t:'Documentos', sub:[['docsProv','Proveedores (por gremio)'],['docsCli','Clientes (presupuestos y facturas)'],['docsSubir','Subir documentos']]}
+  {g:'doc', t:'Documentos', sub:[['docsProv','Proveedores (por gremio)'],['docsCli','Clientes (presupuestos y facturas)'],['docsSubir','Subir documentos'],['bandeja','📷 Bandeja de entrada (fotos y tickets)']]}
 ];
 const PROX = {
   px_articulos:['Artículos y familias','Familias › subfamilias › artículos, con descripción corta y larga y coste de referencia. Cada línea del presupuesto del proveedor se asocia a tu artículo y se recuerda para la próxima vez.'],
@@ -1372,6 +1372,50 @@ function pDocsSubir(){
       <label class="btn" style="margin-top:6px;display:inline-block">📂 Elegir el archivo que te ha preparado Claude<input type="file" accept=".json" style="display:none" onchange="dpTusPres(this.files[0])"></label></div>`}
     ${DPP.fin&&DPP.r?`<p style="margin-top:8px"><b>Terminado:</b> ${DPP.r.total} precios en la lista (${DPP.r.lineas} sacados de ${DPP.r.leidos} documentos). Cierra y abre el programa para usarlos.</p>`:''}
     ${DPP.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(DPP.err)}</div>`:''}</section>`:''}</main>`;
+}
+/* 22/12/2026: Bandeja de entrada. Desde el móvil (o el PC) se suben fotos de tickets, certificados de Hacienda/SS y
+   documentos que no llegan por Gmail. Las fotos se reducen aquí antes de subirlas. Claude las recoge desde la nube. */
+const BJ={tipo:'ticket', nota:'', lista:null, cargando:false, err:'', subiendo:false, hechos:0, total:0, fallos:[]};
+const BJ_TIPOS=[['ticket','Ticket o gasto'],['certificado','Certificado (Hacienda / Seg. Social)'],['factura','Factura'],['otro','Otro documento']];
+async function bjCargar(){ if (!window.docsNube||!window.docsNube.bandejaLista||BJ.cargando) return; BJ.cargando=true; BJ.err='';
+  try { BJ.lista=await window.docsNube.bandejaLista(); } catch(e){ BJ.err='No se pudo leer la bandeja: '+(e.message||e); BJ.lista=[]; } BJ.cargando=false; pintar(); }
+function bjLeer(f){ return new Promise((ok,mal)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result)); r.onerror=()=>mal(r.error); r.readAsDataURL(f); }); }
+async function bjReducir(f){ /* fotos: máximo 2000 px por lado, JPEG 0,82; los PDF van tal cual */
+  if (!/^image\//.test(f.type)) { const u=await bjLeer(f); return {mime:f.type||'application/pdf', datos:u.split(',')[1], nombre:f.name}; }
+  const u=await bjLeer(f); const img=await new Promise((ok,mal)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>mal(new Error('no se pudo abrir la foto')); i.src=u; });
+  const k=Math.min(1,2000/Math.max(img.width,img.height)); const c=document.createElement('canvas'); c.width=Math.round(img.width*k); c.height=Math.round(img.height*k);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height); const out=c.toDataURL('image/jpeg',0.82);
+  return {mime:'image/jpeg', datos:out.split(',')[1], nombre:f.name.replace(/\.[^.]+$/,'')+'.jpg'}; }
+async function bjSubir(inp){ const fs=[...(inp.files||[])]; inp.value=''; if (!fs.length||BJ.subiendo) return;
+  BJ.subiendo=true; BJ.hechos=0; BJ.total=fs.length; BJ.fallos=[]; pintar();
+  for (const f of fs){ try { const r=await bjReducir(f); if (r.datos.length>8000000) throw new Error('archivo demasiado grande (máx. 6 MB)');
+      await window.docsNube.bandejaSubir({empresa:vista.emp, tipo:BJ.tipo, nombre:r.nombre, mime:r.mime, datos:r.datos, bytes:Math.round(r.datos.length*3/4), nota:BJ.nota.trim()||null}); BJ.hechos++; }
+    catch(e){ BJ.fallos.push(f.name+': '+(e.message||e)); }
+    const el=document.getElementById('bj_prog'); if (el) el.textContent=`${BJ.hechos+BJ.fallos.length} de ${BJ.total}`; }
+  BJ.subiendo=false; BJ.nota=''; BJ.lista=null; bjCargar(); pintar(); }
+function pBandeja(){ const web=!!(window.docsNube&&window.docsNube.bandejaSubir);
+  if (web&&BJ.lista==null&&!BJ.cargando) setTimeout(bjCargar,0);
+  const L=(BJ.lista||[]).filter(r=>r.empresa===vista.emp), pend=L.filter(r=>r.estado==='pendiente');
+  const fecha=t=>{ const d=new Date(t); return isNaN(d)?'':d.toLocaleDateString('es-ES')+' '+d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); };
+  return `<main>${barraEmpresas()}<div class="barra"><h1>📷 Bandeja de entrada · ${esc(vista.emp)}</h1></div>
+  ${web?'':'<div class="aviso">Esto solo funciona en la web propia (vggorus72.github.io), con tu sesión.</div>'}
+  <div class="aviso">Aquí subes las <b>fotos de tickets</b>, los <b>certificados de Hacienda y Seguridad Social</b> y cualquier documento que no llegue por el correo. Elige qué es y pulsa <b>Subir varias de golpe</b> (marcas todas las fotos de la galería a la vez) o <b>Hacer una foto ahora</b>. Claude las recoge de aquí, las contabiliza (a Pendientes de contabilizar) o las guarda en Documentos.</div>
+  ${web?`<section class="card" style="margin-top:10px">
+    <p style="margin:0 0 6px"><b>1. ¿Qué vas a subir?</b></p>
+    <select onchange="BJ.tipo=this.value" style="font-size:16px;padding:8px;max-width:100%">${BJ_TIPOS.map(([v,t])=>`<option value="${v}" ${BJ.tipo===v?'selected':''}>${t}</option>`).join('')}</select>
+    <p style="margin:12px 0 6px"><b>2. Nota</b> (opcional: obra, quién pagó, para qué era…)</p>
+    <input type="text" value="${esc(BJ.nota)}" oninput="BJ.nota=this.value" placeholder="Ej.: comida con los chicos, obra The Icon" style="font-size:16px;padding:8px;width:100%;box-sizing:border-box">
+    <p style="margin:12px 0 6px"><b>3. Sube las fotos o el PDF</b></p>
+    ${BJ.subiendo?`<p>Subiendo… <b id="bj_prog">${BJ.hechos+BJ.fallos.length} de ${BJ.total}</b>. No cierres el programa.</p>`:
+    `<div style="display:flex;flex-wrap:wrap;gap:10px"><label class="btn p" style="display:inline-block;font-size:18px;padding:14px 20px">🖼 Subir varias de golpe (galería o archivos)<input type="file" accept="image/*,application/pdf" multiple style="display:none" onchange="bjSubir(this)"></label>
+    <label class="btn" style="display:inline-block;font-size:18px;padding:14px 20px">📷 Hacer una foto ahora<input type="file" accept="image/*" capture="environment" style="display:none" onchange="bjSubir(this)"></label></div>`}
+    ${!BJ.subiendo&&BJ.total?`<p style="margin-top:8px"><b>Subidos: ${BJ.hechos}</b>${BJ.fallos.length?` · <span style="color:#C0392B">${BJ.fallos.length} con error: ${BJ.fallos.map(esc).join(' · ')}</span>`:''}</p>`:''}
+  </section>
+  <section class="card" style="margin-top:10px"><h2 style="margin-top:0">En la bandeja (${pend.length} sin recoger)</h2>
+    ${BJ.err?`<div class="aviso" style="background:#FDECEA;color:#C0392B">${esc(BJ.err)}</div>`:''}
+    ${BJ.lista==null?'<p class="muted">Cargando…</p>':!L.length?'<p class="muted">No hay nada subido todavía.</p>':
+    L.map(r=>`<div style="border-top:1px solid #ddd;padding:8px 0"><b>${esc((BJ_TIPOS.find(t=>t[0]===r.tipo)||['',''])[1])}</b> · ${r.estado==='pendiente'?'<b style="color:#C0392B">Sin recoger</b>':'Recogido'+(r.recogido?' el '+fecha(r.recogido):'')}<br><span class="muted">${fecha(r.subido)} · ${esc(r.nombre)}</span>${r.nota?`<br>${esc(r.nota)}`:''}</div>`).join('')}
+  </section>`:''}</main>`;
 }
 const DPP={enMarcha:false,fin:false,r:null,err:''};
 async function dpTusPres(f){ if (!f||!window.docsNube||!window.docsNube.guardarTusPresupuestos) return; DPP.err='';
@@ -3599,7 +3643,7 @@ function recargar(){ if(!confirm('Se borrarán los cambios hechos en la prueba y
 /* ---------- pintar ---------- */
 let pintando=false;
 /* ampliar / reducir y pantalla completa en clientes, proveedores, presupuestos, facturas y documentos */
-const ZOOM_P=['clientes','proveedores','ficha','presupuestos','presEdit','emitidas','recibidas','docsProv','docsCli','docsSubir','px_docs'];
+const ZOOM_P=['bandeja','clientes','proveedores','ficha','presupuestos','presEdit','emitidas','recibidas','docsProv','docsCli','docsSubir','px_docs'];
 const ZOOM_N=[0.5,0.67,0.75,0.8,0.9,1,1.1,1.25,1.5,1.75,2];
 let ZOOM=1; try { const z=+localStorage.getItem('mz_zoom'); if (ZOOM_N.includes(z)) ZOOM=z; } catch(e){}
 function zoomOn(){ return ZOOM_P.includes(vista.pant); }
@@ -3631,7 +3675,7 @@ function pintarYa(){
     const cuerpo = p==='gIva'?pGIva():p==='gFirma'?pGFirma():p==='gPlantillas'?pGPlantillas():p==='gCopias'?`<main>${cabGeneral('Seguridad y copias')}${pCopia()}</main>`:pGeneral();
     html = `${barraMovil()}<div class="velo ${vista.menu?'on':''}" onclick="vista.menu=false;pintar()"></div><div class="app">${menuGeneral()}${cuerpo}</div>`;
   } else {
-    const cuerpo = p==='pendientes'?pPendientes():p==='articulos'?pArticulos():p==='n43'?pN43():p==='n43reglas'?pReglas():p==='asSencillo'?pSencillo():p==='asMulti'?pMulti():p==='banco'?pBanco():p==='amort'?pAmort():p==='fiscal'?pFiscal():(p==='emitidas'||p==='recibidas')?pFacturas(p):p==='presupuestos'?pPres():p==='contable'?pConta():p==='panel'?pPanel():p==='inicio'?pInicio():p==='clientes'?pTerceros('clientes'):p==='proveedores'?pTerceros('proveedores'):p==='ficha'?pFicha():p==='px_costes'?pCostes():p==='historico'?pHistorico():p==='presEdit'?pPresEdit():p==='px_rentab'?pRentab():p==='px_cobrospagos'?pCobrosPagos():p==='px_n43'?pBancos():p==='px_prevision'?pPrevision():p==='px_cierre'?pCierre():p==='px_docs'?pDocsProv():p==='docsProv'?pDocsProv('prov'):p==='docsCli'?pDocsProv('cli'):p==='docsSubir'?pDocsSubir():pProximo();
+    const cuerpo = p==='pendientes'?pPendientes():p==='articulos'?pArticulos():p==='n43'?pN43():p==='n43reglas'?pReglas():p==='asSencillo'?pSencillo():p==='asMulti'?pMulti():p==='banco'?pBanco():p==='amort'?pAmort():p==='fiscal'?pFiscal():(p==='emitidas'||p==='recibidas')?pFacturas(p):p==='presupuestos'?pPres():p==='contable'?pConta():p==='panel'?pPanel():p==='inicio'?pInicio():p==='clientes'?pTerceros('clientes'):p==='proveedores'?pTerceros('proveedores'):p==='ficha'?pFicha():p==='px_costes'?pCostes():p==='historico'?pHistorico():p==='presEdit'?pPresEdit():p==='px_rentab'?pRentab():p==='px_cobrospagos'?pCobrosPagos():p==='px_n43'?pBancos():p==='px_prevision'?pPrevision():p==='px_cierre'?pCierre():p==='px_docs'?pDocsProv():p==='docsProv'?pDocsProv('prov'):p==='docsCli'?pDocsProv('cli'):p==='docsSubir'?pDocsSubir():p==='bandeja'?pBandeja():pProximo();
     html = `${barraMovil()}<div class="velo ${vista.menu?'on':''}" onclick="vista.menu=false;pintar()"></div><div class="app ${vista.ancho&&p==='inicio'?'ancho':''}">${menuEmpresa()}${cuerpo}</div>`;
   }
   document.documentElement.dataset.emp = p.startsWith('g') ? (vista.empGeneral||vista.emp) : vista.emp;

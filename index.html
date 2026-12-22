@@ -181,6 +181,10 @@ function instalarNube(){
     async ficha(f){ const {error} = await sb.from('docs_proveedor').upsert(f, {onConflict:'owner,archivo', ignoreDuplicates:true}); if (error) throw error; },
     async lista(){ let out=[], d=0; for(;;){ const {data, error} = await sb.from('docs_proveedor').select('*').order('id').range(d, d+999);
       if (error) throw error; out = out.concat(data||[]); if (!data || data.length < 1000) return out; d += 1000; } },
+    /* 22/12/2026: bandeja de entrada (fotos de tickets, certificados…): la fila lleva el archivo en base64 */
+    async bandejaSubir(f){ const {error} = await sb.from('bandeja').insert({...f, owner: UID}); if (error) throw error; },
+    async bandejaLista(){ const {data, error} = await sb.from('bandeja').select('id,empresa,tipo,nombre,mime,bytes,nota,estado,recogido,subido').order('subido', {ascending:false}).limit(300);
+      if (error) throw error; return data || []; },
     async obra(id, obra){ const {error} = await sb.from('docs_proveedor').update({obra}).eq('id', id); if (error) throw error; },
     async url(ruta){ const {data, error} = await sb.storage.from('proveedores').createSignedUrl(ruta, 600); if (error) throw error; return data.signedUrl; },
     /* 16/12/2026: leer el texto de cada PDF del almacén (aquí, en tu navegador) y guardarlo en docs_texto para sacar los precios */
