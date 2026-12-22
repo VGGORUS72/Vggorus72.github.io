@@ -1062,13 +1062,63 @@ function abiertas(prefs, lado){ /* lado +1: el cargo (debe) crea la deuda (clien
     let r=s; while (Math.abs(r)>0.004 && x.length && Math.sign(x[0].imp)!==Math.sign(r)){ const it=x[0]; const q=Math.min(Math.abs(r),Math.abs(it.imp))*Math.sign(r); it.imp+=q; r-=q; if (Math.abs(it.imp)<0.005) x.shift(); }
     if (Math.abs(r)>0.004) x.push({cta:c,f:a[1],imp:r,con:a[2],as:a[0]}); }
   return Object.values(P).flat().filter(x=>x.imp>0.004); }
+/* 22/12/2026: forma de pago de cada proveedor SACADA DE LA CONTABILIDAD (orden del usuario): para cada 400/410 se
+   casan sus facturas con sus pagos por banco (la más antigua primero) y se mira cuántos días pasan. Mediana negativa =
+   paga por anticipado (p. ej. Pedro); cerca de 0 = al recibir la factura (Manu); más días = les aguanta (remates).
+   Se recalcula sola con cada asiento nuevo. */
+let _hab=null;
+function habitosPago(){ if (!CO()) return {}; const key=vista.emp+'|'+CO().asientos.length; if (_hab&&_hab.key===key) return _hab.H;
+  const desde=masDias(isoD(HOY),-365);   /* solo el último año: es la costumbre de ahora */
+  const B={}; const dd=(a,b)=>Math.round((new Date(b)-new Date(a))/864e5);
+  for (const a of CO().asientos){ const banco=a[4].some(l=>String(l[0]).startsWith('572'));
+    for (const [c,v] of a[4]){ if (!/^(400|410)/.test(c)||c.startsWith('4009')) continue; const x=B[c]||(B[c]={sal:0,m:[]});
+      if (a[1]<desde){ x.sal+=v; continue; }            /* saldo al empezar el año: lo que se debía o se había anticipado */
+      x.m.push([a[1], v, banco]); } }
+  const H={};
+  for (const [c,x] of Object.entries(B)){ x.m.sort((m,n)=>m[0]<n[0]?-1:1);
+    const deuda=[]; let antic=[]; const D_=[];
+    if (x.sal<-0.009) deuda.push([null,-x.sal]); else if (x.sal>0.009) antic.push([null,x.sal]);
+    for (const [f,v,banco] of x.m){
+      if (v<0){ let r=-v; while (r>0.009&&antic.length){ const t=Math.min(r,antic[0][1]); if (antic[0][0]) D_.push(dd(f,antic[0][0])); antic[0][1]-=t; r-=t; if (antic[0][1]<0.009) antic.shift(); } if (r>0.009) deuda.push([f,r]); }
+      else if (banco){ let r=v; while (r>0.009&&deuda.length){ const t=Math.min(r,deuda[0][1]); if (deuda[0][0]) D_.push(dd(deuda[0][0],f)); deuda[0][1]-=t; r-=t; if (deuda[0][1]<0.009) deuda.shift(); } if (r>0.009) antic.push([f,r]); } }
+    if (!D_.length) continue; D_.sort((m,n)=>m-n); const med=D_[Math.floor(D_.length/2)];
+    H[c]={dias:med, n:D_.length, tipo:med<0?'anticipo':med<=7?'al recibir la factura':`a unos ${med} días`}; }
+  /* lo que ha dicho el usuario manda sobre el cálculo (22/12/2026): se guarda en sus datos privados (formaPagoFija:
+     {subcuenta: 'anticipo' | 'recibir'}), nunca en el código, que es público */
+  for (const [c,t] of Object.entries((D()&&D().formaPagoFija)||{})){
+    if (t==='anticipo') H[c]=Object.assign({},H[c]||{n:0},{dias:-1,tipo:'anticipo',fijo:true});
+    if (t==='recibir') H[c]=Object.assign({},H[c]||{n:0},{dias:0,tipo:'al recibir la factura',fijo:true}); }
+  _hab={key,H}; return H; }
+/* nombre del proveedor de "Costes de la obra" → su subcuenta (Manu y Pedro por su nombre de pila, como los llama él) */
+/* nombres de pila que usa el usuario → subcuenta, en sus datos privados (provAlias: {'manu':'410…'}), nunca en el código */
+function ctaDeProv(nom){ if (!CO()||!nom) return null; const n=String(nom).toLowerCase().trim(); const al=((D()&&D().provAlias)||{})[n]; if (al) return al; const ali=null;
+  const sinT=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  for (const [c,t] of Object.entries(CO().cuentas||{})){ if (!/^(400|410)\d{7}$/.test(c)||c.startsWith('4009')) continue;
+    if (ali ? sinT(t).includes(sinT(ali)) : sinT(t).includes(sinT(n))) return c; }
+  return null; }
+/* costes de las obras aprobadas y vivas que aún no tienen su factura de proveedor: pagos PREVISTOS.
+   Fecha: anticipo → aceptación o inicio; resto → final de la obra (o hoy si aún no tiene final) + los días de costumbre. */
+function pagosPrevistosObras(){ const R=[]; if (vista.emp!=='AS') return R; const H=habitosPago();
+  (D().obras||[]).filter(o=>o.tieneCod!==false && aprobada(o)).forEach(o=>{
+    const real=facturasObra(o).reduce((t,x)=>t+x.base,0)+sumA(o.costesReales||[],c=>c.imp)+costeSinFactura(o);
+    const L=(o.costesPrev&&o.costesPrev.length)? o.costesPrev.filter(c=>c.tipo!=='gratis' && !(c.prov&&noFactura(c.prov))).map(c=>({prov:c.prov||'',imp:Number(c.imp)||0})) : [{prov:'',imp:Number(o.coste)||0}];
+    let quedaReal=real;
+    L.forEach(l=>{ let imp=l.imp; const t=Math.min(imp,quedaReal); imp-=t; quedaReal-=t; if (imp<0.01) return;
+      const c=ctaDeProv(l.prov), h=c&&H[c];
+      const base=h&&h.dias<0 ? [o.acepta,o.inicio].find(esF) : [o.final].find(esF);
+      const f0=base?String(base).slice(0,10):isoD(HOY);
+      const f=masDias(f0, h? Math.max(0,h.dias):0);
+      R.push({f:f<isoD(HOY)?isoD(HOY):f, quien:l.prov||'(coste sin desglosar)', con:`Previsto · ${o.cliente||''} · ${o.descripcion||''}${h?` · ${h.tipo}`:''}`, imp:r2e(imp*1.21), orig:'Previsto (control de obra)'}); }); });
+  return R; }
 function vencimientos(){
   const C=[], Pg=[], I=[];
   const ob=(D().obras||[]);
   ob.forEach(o=>facturasDe(o).filter(f=>!f.cobro).forEach(f=>{ const imp=f.importe||o.fact||o.presup||0; if (imp) C.push({f:esF(f.vto)?String(f.vto).slice(0,10):(esF(o.vto)?String(o.vto).slice(0,10):isoD(HOY)),quien:o.cliente||'',con:`Fra ${f.num||o.fra} · ${o.descripcion||''}`,imp:imp*(o.fact||f.importe?1:1),orig:'Control de obra'}); }));
   if (!C.length && CO()) abiertas(['430'],1).forEach(x=>C.push({f:masDias(x.f,PX.plazoC),quien:nomCta(x.cta),con:x.con,imp:x.imp,orig:'Contabilidad (430)'}));
   if (CO()){
-    abiertas(['400','410'],-1).filter(x=>!x.cta.startsWith('4009')).forEach(x=>Pg.push({f:masDias(x.f,PX.plazo),quien:nomCta(x.cta),con:x.con,imp:x.imp,orig:x.cta.startsWith('400')?'Proveedor':'Acreedor'}));
+    const H=habitosPago(); abiertas(['400','410'],-1).filter(x=>!x.cta.startsWith('4009')).forEach(x=>{ const h=H[x.cta]; Pg.push({f:masDias(x.f,h?Math.max(0,h.dias):PX.plazo),quien:nomCta(x.cta),con:x.con+(h?` · ${h.tipo}`:''),imp:x.imp,orig:x.cta.startsWith('400')?'Proveedor':'Acreedor'}); });
+    /* pagosPrevistosObras(): preparado, pero NO entra todavía en la previsión: muchas facturas de proveedor aún no están
+       vinculadas a su obra y se contaría dos veces. Se activa cuando lo repase el usuario. */
     impPagables().filter(x=>x.imp>0.004).forEach(x=>I.push({f:x.lim,quien:'AEAT',con:`${x.m} · ${x.per}${x.est?' (estimado)':''}`,imp:x.imp,orig:'Impuesto'}));
   }
   return {C, P:Pg, I};
@@ -3687,6 +3737,24 @@ document.addEventListener('keydown', e=>{ if(e.key==='Escape' && !window._vinc) 
 vista.emp = S.ultimaEmpresa || 'AS';
 restaurarVista();  /* vuelve a la pantalla en la que estabas */
 if (vista.pant && vista.pant!=='panel'){ pintar(); setTimeout(()=>window.scrollTo(0,vista._y||0),50); } else ir('panel');
+/* 22/12/2026: avisos al empezar a trabajar en el ORDENADOR (no a una hora fija): días 10 y 20, descargar los extractos
+   del banco; los viernes, subir fotos y tickets a la bandeja. Sale la primera vez que se abre el programa ese día
+   (o el primer día que se abra después) hasta que se pulsa "Hecho". Solo en ordenador (ratón), no en móvil ni tablet. */
+function avisosTrabajo(){ try {
+  if (!window.matchMedia('(pointer:fine)').matches) return;
+  const h=new Date(); if (h<new Date(2027,0,1)) return;  /* empieza con el arranque del 1/1/2027 */
+  const d=h.getDate(), Y=h.getFullYear(), M=h.getMonth(), iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+  const L=[];
+  if (d>=10){ const desde=new Date(Y,M,d>=20?20:10); L.push({k:'banco_'+iso(desde), t:'🏦 Toca descargar los extractos del banco', x:'Descarga en Excel los movimientos de AS (Santander, Visa del Santander y El Corte Inglés) y pásamelos por el chat. Con ellos contabilizo cobros y pagos (a Pendientes de contabilizar para tu OK) y actualizo vencimientos, control de obra y panel.'}); }
+  const vie=new Date(Y,M,d-((h.getDay()+2)%7)); /* el último viernes (hoy si es viernes) */
+  L.push({k:'fotos_'+iso(vie), t:'📷 Toca subir las fotos y tickets de la semana', x:'Sube a la Bandeja de entrada (Documentos › 📷 Bandeja de entrada) las fotos de los tickets y cualquier certificado o documento que no te haya llegado por correo.', ir:'bandeja'});
+  const hechos=JSON.parse(localStorage.getItem('mz_avisos_hechos')||'{}');
+  const P=L.filter(a=>!hechos[a.k]); if (!P.length) return;
+  window._avHecho=k=>{ const H=JSON.parse(localStorage.getItem('mz_avisos_hechos')||'{}'); H[k]=Date.now(); localStorage.setItem('mz_avisos_hechos',JSON.stringify(H)); cerrar(); avisosTrabajo(); };
+  const a=P[0];
+  modal(`<h2 style="margin-top:0">${a.t}</h2><p>${a.x}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${a.ir?`<button class="btn p" onclick="_avHecho('${a.k}');ir('${a.ir}')">Ir a la bandeja</button>`:''}<button class="btn ${a.ir?'':'p'}" onclick="_avHecho('${a.k}')">✔ Hecho</button><button class="btn" onclick="cerrar()">Recordármelo luego</button></div>`);
+} catch(e){} }
+setTimeout(avisosTrabajo, 1500);
 </script>
 <script type="text/plain" id="lib_pdf">/** @license
  *
