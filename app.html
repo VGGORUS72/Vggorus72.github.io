@@ -282,9 +282,9 @@ function inicial(){
     version: 1,
     ultimaEmpresa: 'AS',
     empresas: {
-      AS: {codigo:'AS', razon:'Acronem Servicios S.L.', tipo:'Sociedad limitada', actividad:'Obras y reformas', cif:'', domicilio:'', correos:'', iva:'General', periodicidad:'Trimestral', tipoIS:'', modelos:['111','202','200','303','390','347'], series:'Presupuestos 26xxx · Facturas 26xxx', iban:'', certificado:'', verifactu:'En espera (pendiente BOE)', historial:[]},
-      GV: {codigo:'GV', razon:'Gestión Visor S.L.', tipo:'Sociedad limitada', actividad:'Asesoría, inversión, comercial, concursos de acreedores', cif:'', domicilio:'', correos:'', iva:'General', periodicidad:'Trimestral', tipoIS:'', modelos:['111','202','200','303','390','347'], series:'', iban:'', certificado:'', verifactu:'En espera (pendiente BOE)', historial:[]},
-      GG: {codigo:'GG', razon:'Vicente Gallego', tipo:'Autónomo', actividad:'Servicios', cif:'', domicilio:'', correos:'', iva:'General', periodicidad:'Trimestral', tipoIS:'No aplica (IRPF)', modelos:['111','130','303','390','347','100'], series:'', iban:'', certificado:'', verifactu:'En espera (pendiente BOE)', historial:[]}
+      AS: {codigo:'AS', razon:(CONF.razonAS||'Acronem Servicios S.L.'), tipo:'Sociedad limitada', actividad:'Obras y reformas', cif:'', domicilio:'', correos:'', iva:'General', periodicidad:'Trimestral', tipoIS:'', modelos:['111','202','200','303','390','347'], series:'Presupuestos 26xxx · Facturas 26xxx', iban:'', certificado:'', verifactu:'En espera (pendiente BOE)', historial:[]},
+      GV: {codigo:'GV', razon:(CONF.razonGV||'Gestión Visor S.L.'), tipo:'Sociedad limitada', actividad:'Asesoría, inversión, comercial, concursos de acreedores', cif:'', domicilio:'', correos:'', iva:'General', periodicidad:'Trimestral', tipoIS:'', modelos:['111','202','200','303','390','347'], series:'', iban:'', certificado:'', verifactu:'En espera (pendiente BOE)', historial:[]},
+      GG: {codigo:'GG', razon:(CONF.razonGG||'Autónomo (GG)'), tipo:'Autónomo', actividad:'Servicios', cif:'', domicilio:'', correos:'', iva:'General', periodicidad:'Trimestral', tipoIS:'No aplica (IRPF)', modelos:['111','130','303','390','347','100'], series:'', iban:'', certificado:'', verifactu:'En espera (pendiente BOE)', historial:[]}
     },
     datos: {
       AS: {
@@ -322,7 +322,7 @@ if (!S.datos.AS.cliDatisa){ const L=S.datos.AS.clientes;
     else L.push(Object.assign({id:'c'+Date.now()+i, abreviatura: abrev(n.razon), diasPago:'', codigosIVA:'R16', recargo:''}, n)); });
   L.sort((a,b)=>(a.codigo||'z').localeCompare(b.codigo||'z')); S.datos.AS.cliDatisa = true; }
 /* clientes enlazados por CIF con su 430 + Clientes varios */
-if (!S.datos.AS.cliCIF){ const nc=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); let L=S.datos.AS.clientes.filter(x=>!/^(Define Instalaciones|José María Richi)/.test(x.razon));
+if (!S.datos.AS.cliCIF){ const nc=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,''); let L=S.datos.AS.clientes.filter(x=>!/^(Define Instalaciones)/.test(x.razon) && !(CONF.clientesQuitar||[]).some(q=>String(x.razon||'').startsWith(q)));
   DATOS_AS.clientes.forEach((n,i)=>{ const c=L.find(x=>(n.cif&&nc(x.cif)===n.cif)||x.codigo===n.codigo);
     if (c){ ['codigo','cuenta','cif','nombreDatisa','observaciones','varios'].forEach(k=>{ if(n[k]!=null) c[k]=n[k]; }); }
     else L.push(Object.assign({id:'c'+Date.now()+i, abreviatura: abrev(n.razon), diasPago:'', codigosIVA:'R16', recargo:''}, n)); });
@@ -1301,7 +1301,7 @@ function pCierre(){
       <div class="barra" style="gap:10px"><label class="muted">Fecha de cierre <input type="date" value="${fin}" min="${Y}-01-01" max="${Y}-12-31" onchange="PX.cfin=this.value;pintar()"></label><span class="muted">${fin.endsWith('-12-31')?'Normal: 31/12.':'<b>Cierre anticipado</b> (liquidación o cambio de ejercicio).'}</span></div>
       <div class="kpis" style="margin-top:10px">${kpiX('Ingresos '+Y,eur(-sumA(L.filter(x=>x[0][0]==='7'),x=>x[1]))+' €')}${kpiX('Gastos '+Y,eur(sumA(L.filter(x=>x[0][0]==='6'),x=>x[1]))+' €')}${kpiX('Resultado '+Y+' → '+c129,eur(res)+' €',res<0?'color:#C00000':'color:#1E7B34')}</div></section>
     <section class="card" style="margin-top:10px"><h2 style="margin-top:0">2 · Aplicación del resultado de ${Y} (tras la Junta)</h2>
-      ${GG?`<div class="aviso">Vicente Gallego es autónomo: no hay Junta ni aplicación del resultado. El resultado va a la renta.</div>`:
+      ${GG?`<div class="aviso">${esc(S.empresas.GG.razon)} es autónomo: no hay Junta ni aplicación del resultado. El resultado va a la renta.</div>`:
        aplic?`<div class="aviso">Ya está hecha: asiento ${esc(aplic[0])} del ${fechaCorta(aplic[1])}.</div>`:
        yaAp?'<span class="chip">Ya está en Pendientes de contabilizar</span>':
        `<div class="muted" style="margin-bottom:6px">Resultado a repartir: <b>${eur(res)} €</b>. ${res<0?'Si es pérdida va a resultados negativos de ese año ('+('121000'+Y)+').':'Pon cómo lo aprobó la Junta (reserva legal, voluntarias, compensar pérdidas, dividendos). Lo que no pongas va a voluntarias.'}</div>
@@ -1704,7 +1704,9 @@ function pDocs(){
    Confianza alta = cuenta como coste real sin tocar nada; media y baja = propuesta que confirmas tú. */
 const DOCS_PROV = /*DOCSPROV*/null;
 const CTAS_OBRA = ['600','601','602','607','621','622','624'];
-const ALIAS_PROV = {'CAMACHO':'MANU','PULIDO':'PEDRO PULIDO','MONTAÑA':'MONTAÑA','UNION DE MONTADORES':'UDM','MECANO':'MECANO'};
+/* 22/12/2026: los apodos que llevan nombres de personas están en sus datos privados (aliasProvTxt), nunca en el código */
+const ALIAS_BASE = {'UNION DE MONTADORES':'UDM','MECANO':'MECANO'};
+Object.defineProperty(window,'ALIAS_PROV',{configurable:true,get:()=>Object.assign({},ALIAS_BASE,(S&&S.datos&&S.datos.AS&&S.datos.AS.aliasProvTxt)||{})});
 const normT = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const palabras = s => new Set((normT(s).match(/[a-z]{4,}/g)||[]).filter(w=>!['para','sumi','insta','instalacion','suministro','edif','planta','otros','varios','trabajos','reparacion','reparaciones'].includes(w)));
 function vincD(){ return D().vinculos=D().vinculos||{}; }
@@ -2232,7 +2234,7 @@ function ok111(Y,t){
   if (!confirm(`Asiento a fecha ${fecha(f)}:\nPAGO MOD 111 ${t}T ${Y}\n${lin.map(l=>`${l[0]} ${nomCta(l[0])}: ${l[1]>0?'Debe':'Haber'} ${eur(Math.abs(l[1]))}`).join('\n')}\n\n¿Lo confirmas?`)) return;
   const n=nuevoAsiento(f, `PAGO MOD 111 ${t}T ${Y}`, lin, 'Pago'); D().fiscal[`111-${Y}-${t}`]={fecha:new Date().toISOString().slice(0,10), asiento:n}; guardar(); pintar();
 }
-/* ===== Renta (modelo 100) de Vicente Gallego: borrador del rendimiento de la actividad + preguntas para lo que no está en la contabilidad =====
+/* ===== Renta (modelo 100) del titular de GG: borrador del rendimiento de la actividad + preguntas para lo que no está en la contabilidad =====
    Normativa comprobada el 08/12/2026: estimación directa simplificada, provisiones y gastos de difícil justificación 5 % del rendimiento neto con límite de 2.000 € (Renta 2025; en 2023 fue el 7 %). */
 const RENTA_PREG = [
   ['Actividad', ['¿Estimación directa simplificada (lo normal) o normal?','¿Pagas tú la cuota de autónomo (RETA)? Es gasto deducible de la actividad: dime el importe anual si no está en la contabilidad','¿Trabajas desde casa? Si hay parte de la vivienda afecta: m² afectos / m² totales (IBI, comunidad y 30 % de suministros en esa proporción)','¿El vehículo del leasing está afecto en exclusiva a la actividad? Si no, sus gastos no se deducen en IRPF','Facturas de formación, asociaciones (AECE), software, teléfono… ¿hay alguna pagada fuera de la contabilidad?']],
@@ -2245,7 +2247,7 @@ function mRenta(Y){ const G={}; let ing=0, gas=0, ret=0, pag=0, intH=0;
   const rnPrevio=ing-gas, dj=Math.max(0,Math.min(2000,rnPrevio*0.05));
   return {ing, gas, G, ret, intH, rnPrevio, dj, rn:rnPrevio-dj}; }
 function pRenta(Y){ const r=mRenta(Y); const R=FS.resp=FS.resp||{};
-  return `<div class="aviso">Borrador del <b>rendimiento de la actividad</b> de ${Y} sacado de la contabilidad de Vicente Gallego. Sirve para comprobar el borrador de Hacienda (Renta Web): la declaración se presenta allí. Lo que no está en la contabilidad (familia, vivienda, otros ingresos, deducciones) se completa con las preguntas de abajo.</div>
+  return `<div class="aviso">Borrador del <b>rendimiento de la actividad</b> de ${Y} sacado de la contabilidad de ${esc(S.empresas.GG.razon)}. Sirve para comprobar el borrador de Hacienda (Renta Web): la declaración se presenta allí. Lo que no está en la contabilidad (familia, vivienda, otros ingresos, deducciones) se completa con las preguntas de abajo.</div>
     <div class="tabla" style="margin-top:10px"><table><tbody>
       <tr><td><b>Ingresos íntegros</b> (cuentas 7)</td><td class="n"><b>${eur(r.ing)}</b></td></tr>
       ${Object.entries(r.G).sort().map(([k,v])=>`<tr><td style="padding-left:18px">${k} ${esc(nomCta(k.padEnd(10,'0'))||'')}</td><td class="n">− ${eur(v)}</td></tr>`).join('')}
@@ -2295,7 +2297,7 @@ function pFiscal(){ if (vista.emp==='GG' && D().rentaResp) FS.resp=Object.assign
       const res=c20-ret-pag; const r={t,ing,gas,rn,c20,ret,pag,res}; if (res>0) pag+=res; return r; });
     c=`<div class="tabla"><table><thead><tr><th>Trimestre (acumulado)</th><th class="n">Ingresos</th><th class="n">Gastos</th><th class="n">Rendimiento neto</th><th class="n">20 %</th><th class="n">Retenciones (473)</th><th class="n">Pagos anteriores</th><th class="n">A ingresar</th></tr></thead><tbody>
       ${R.map(r=>`<tr><td>${r.t}T ${Y}</td><td class="n">${eur(r.ing)}</td><td class="n">${eur(r.gas)}</td><td class="n">${eur(r.rn)}</td><td class="n">${eur(r.c20)}</td><td class="n">${eur(r.ret)}</td><td class="n">${eur(r.pag)}</td><td class="n" style="font-weight:700">${eur(Math.max(0,r.res))}</td></tr>`).join('')}</tbody></table></div>
-      <div class="aviso" style="margin-top:8px">Vicente Gallego es autónomo: en lugar del 200 y el 202 lleva el <b>130</b> (pago fraccionado del IRPF) y la renta (modelo 100). Cálculo del 130 en estimación directa: 20 % del rendimiento neto del año acumulado, menos las retenciones que te han hecho (473) y lo pagado en trimestres anteriores. Si más del 70 % de tus ingresos llevan retención, no estás obligado a presentar el 130. [REVISAR ASESORÍA]</div>`;
+      <div class="aviso" style="margin-top:8px">${esc(S.empresas.GG.razon)} es autónomo: en lugar del 200 y el 202 lleva el <b>130</b> (pago fraccionado del IRPF) y la renta (modelo 100). Cálculo del 130 en estimación directa: 20 % del rendimiento neto del año acumulado, menos las retenciones que te han hecho (473) y lo pagado en trimestres anteriores. Si más del 70 % de tus ingresos llevan retención, no estás obligado a presentar el 130. [REVISAR ASESORÍA]</div>`;
   } else   if (FS.tab==='is'){
     const res=-sumasSaldos(Y).filter(x=>esPyG(x.c)).reduce((t,x)=>t+x.d-x.h,0);
     const is=sumasSaldos(Y).filter(x=>x.c.startsWith('630')).reduce((t,x)=>t+x.d-x.h,0);
@@ -2796,7 +2798,7 @@ function reabrirPeriodo(k, tipo){ const c=cierreDe(k), nom=S.empresas[k].razon;
   if (!confirm(`¿Seguro que quieres REABRIR ${txt} en ${nom}?\n\nSe podrán volver a meter, cambiar y borrar asientos de ese periodo. Queda apuntado que lo has reabierto hoy.`)) return;
   if (tipo==='anio'){ c.anio=c.anio-1; c.trim=Math.min(c.trim||0, c.anio*10+4); } else { const q=c.trim; c.trim=(q%10===1)?(Math.floor(q/10)-1)*10+4:q-1; }
   c.log=(c.log||[]).concat([{f:new Date().toISOString(), accion:'reabre', tipo, hasta: tipo==='anio'?c.anio+1:c.trim}]); guardar(); pintar(); }
-function avisoCierre(){ if ($('#modal') || !NUBE.listo) return; const x=cierresPendientes()[0]; if (!x) return; const e=S.empresas[x.k];
+function avisoCierre(){ if (window.__DEMO || $('#modal') || !NUBE.listo) return; const x=cierresPendientes()[0]; if (!x) return; const e=S.empresas[x.k];
   const queda=cierresPendientes().length-1;
   const que=x.tipo==='anio'? `el año <b>${x.hasta}</b>` : `el IVA hasta el <b>${trimTxt(x.hasta)}</b>`;
   const porque=x.tipo==='anio'? (x.k==='GG'?'Ya ha pasado el plazo de la renta (30 de junio).':'Ya ha pasado el plazo del Impuesto sobre Sociedades (julio).') : 'Ya ha pasado el plazo del modelo 303'+(x.k==='GG'?' y del 130':'')+' de ese trimestre.';
@@ -3740,7 +3742,7 @@ if (vista.pant && vista.pant!=='panel'){ pintar(); setTimeout(()=>window.scrollT
 /* 22/12/2026: avisos al empezar a trabajar en el ORDENADOR (no a una hora fija): días 10 y 20, descargar los extractos
    del banco; los viernes, subir fotos y tickets a la bandeja. Sale la primera vez que se abre el programa ese día
    (o el primer día que se abra después) hasta que se pulsa "Hecho". Solo en ordenador (ratón), no en móvil ni tablet. */
-function avisosTrabajo(){ try {
+function avisosTrabajo(){ if (window.__DEMO) return; try {
   if (!window.matchMedia('(pointer:fine)').matches) return;
   const h=new Date(); if (h<new Date(2027,0,1)) return;  /* empieza con el arranque del 1/1/2027 */
   const d=h.getDate(), Y=h.getFullYear(), M=h.getMonth(), iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
