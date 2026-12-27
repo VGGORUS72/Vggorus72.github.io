@@ -1497,21 +1497,23 @@ function pDocsProv(modo){ modo=modo||'prov'; const esCli=modo==='cli', tit=esCli
   const web=!!window.docsNube;
   if (!web) return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div><div class="aviso">Esto solo funciona en la web propia, con tu sesión.</div></main>`;
   if (DP.docs==null){ if (!DP.cargando) setTimeout(dpCargar,0); return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div><p>${DP.err?esc(DP.err):'Cargando…'}</p></main>`; }
-  if (DP.modo!==modo){ DP.modo=modo; DP.f={g:'',p:'',a:'',t:''}; DP.q=''; }
+  if (DP.modo!==modo){ DP.modo=modo; DP.f={g:'',p:'',a:'',t:'',e:''}; DP.q=''; } DP.f.e=DP.f.e||''; DP.ord=DP.ord||'num';
   const gr=d=>(d.gremios||[])[0]||'Sin gremio', BASE=DP.docs.filter(d=>!DP_OCULTO.includes(gr(d)) && (esCli===DP_CLI.includes(gr(d))));
   const q=(DP.q||'').toLowerCase().trim(), F=DP.f;
-  const pasa=(d,sin)=>(sin==='g'||!F.g||gr(d)===F.g)&&(sin==='p'||!F.p||d.proveedor===F.p)&&(sin==='a'||!F.a||String(d.anio)===F.a)&&(sin==='t'||!F.t||d.tipo===F.t);
+  const pasa=(d,sin)=>(sin==='g'||!F.g||gr(d)===F.g)&&(sin==='p'||!F.p||d.proveedor===F.p)&&(sin==='a'||!F.a||String(d.anio)===F.a)&&(sin==='t'||!F.t||d.tipo===F.t)&&(sin==='e'||!F.e||docEdif(d).includes(F.e));
   const enTexto=d=>DP.tq===q&&DP.tids&&DP.tids.has(d.id);
   const L=BASE.filter(d=>pasa(d)&&(!q||[d.proveedor,d.titulo,d.origen,gr(d),d.anio,d.obra].join(' ').toLowerCase().includes(q)||enTexto(d)));
   const opc=(k,val,et)=>{ const vs=[...new Set(BASE.filter(d=>pasa(d,k)).map(val))].sort((a,b)=>k==='a'?b-a:String(a).localeCompare(String(b),'es'));
     return `<select onchange="DP.f.${k}=this.value;pintar()" style="min-width:150px"><option value="">${et}: todos</option>${vs.map(v=>`<option value="${esc(String(v))}" ${String(v)===F[k]?'selected':''}>${esc(k==='t'?({presupuesto:'Presupuestos',factura:'Facturas',ficha:'Fichas técnicas',otro:'Otros'}[v]||v):String(v))}</option>`).join('')}</select>`; };
-  const combos=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px">${opc('g',gr,esCli?'Grupo':'Gremio')}${opc('p',d=>d.proveedor,quien)}${opc('a',d=>d.anio,'Año')}${opc('t',d=>d.tipo,'Tipo')}${(F.g||F.p||F.a||F.t||q)?`<button class="btn" onclick="DP.f={g:'',p:'',a:'',t:''};DP.q='';pintar()">Quitar filtros</button>`:''}</div>`;
-  const filtrado=!!(q||F.g||F.p||F.a||F.t);
+  const opcEdif=()=>{ const vs=[...new Set(BASE.filter(d=>pasa(d,'e')).flatMap(docEdif))].filter(Boolean).sort((x,y)=>x.localeCompare(y,'es'));
+    return `<select onchange="DP.f.e=this.value;pintar()" style="min-width:150px"><option value="">Edificio: todos</option>${vs.map(v=>`<option value="${esc(v)}" ${v===F.e?'selected':''}>${esc(v)}</option>`).join('')}</select>`; };
+  const combos=`<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px">${opc('g',gr,esCli?'Grupo':'Gremio')}${opc('p',d=>d.proveedor,quien)}${opc('a',d=>d.anio,'Año')}${opc('t',d=>d.tipo,'Tipo')}${opcEdif()}<select onchange="DP.ord=this.value;pintar()" style="min-width:170px"><option value="num" ${DP.ord==='num'?'selected':''}>Ordenar: por número</option><option value="fecha" ${DP.ord==='fecha'?'selected':''}>Ordenar: por fecha</option><option value="nombre" ${DP.ord==='nombre'?'selected':''}>Ordenar: por nombre</option></select>${(F.g||F.p||F.a||F.t||F.e||q)?`<button class="btn" onclick="DP.f={g:'',p:'',a:'',t:'',e:''};DP.q='';pintar()">Quitar filtros</button>`:''}</div>`;
+  const filtrado=!!(q||F.g||F.p||F.a||F.t||F.e);
   const G={}; L.forEach(d=>{ const g=(d.gremios||[])[0]||'Sin gremio'; ((G[g]=G[g]||{})[d.proveedor]=G[g][d.proveedor]||[]).push(d); });
   const T={presupuesto:'Presupuesto',factura:'Factura',ficha:'Ficha técnica',otro:'Otro'};
   const filas=Object.keys(G).sort((a,b)=>a.localeCompare(b,'es')).map(g=>{ const ps=G[g]; const n=Object.values(ps).reduce((a,x)=>a+x.length,0); const ab=filtrado||DP.abierto[g];
     return `<section class="card" style="margin-top:8px;padding:0"><div style="display:flex;justify-content:space-between;padding:10px 14px;cursor:pointer" onclick="DP.abierto[${esc(JSON.stringify(g))}]=!DP.abierto[${esc(JSON.stringify(g))}];pintar()"><b>${ab?'▾':'▸'} ${esc(g)}</b><span class="muted">${Object.keys(ps).length} ${esCli?'clientes':'proveedores'} · ${n} documentos</span></div>
-    ${ab?Object.keys(ps).sort((a,b)=>a.localeCompare(b,'es')).map(pv=>{ const ds=ps[pv].sort((a,b)=>(b.anio||0)-(a.anio||0)||a.titulo.localeCompare(b.titulo,'es')||b.version-a.version);
+    ${ab?Object.keys(ps).sort((a,b)=>a.localeCompare(b,'es')).map(pv=>{ const ds=ps[pv].sort(dpOrden);
       return `<div style="padding:4px 14px 10px 30px"><div style="font-weight:bold">${esc(pv)} <span class="muted" style="font-weight:normal">· ${ds.length}</span></div>
       <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${q&&enTexto(d)&&![d.proveedor,d.titulo,d.origen,d.obra].join(' ').toLowerCase().includes(q)?' <span class="chip">lo pone dentro del PDF</span>':''}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td style="white-space:nowrap"><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button> <button class="btn" style="min-height:28px;padding:0 8px" title="Asociar este documento a una obra" onclick="obraParaDoc(${d.id})">📎 Obra</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
   return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div>
@@ -1649,6 +1651,13 @@ function vincTerminar(id){ const o=obraPorId(id); const lib=window._vincLibre; w
 function vincSalir(id){ const o=obraPorId(id); window._vinc=null; o.vincPend=o.vincPend||isoD(new Date()); guardar(); cerrar(); vista.toast='La obra queda pendiente de vincular (aviso en rojo en el control de obra).'; pintar(); }
 /* 16/12/2026 (orden del usuario): al asociar, los más recientes arriba: año, fecha del documento, número del documento y lo último subido */
 const dpNum = d => { const m=String(d.origen||'').split('/').pop().match(/\d{3,}/); return m?Number(m[0]):0; };
+/* 27/12/2026 (orden del usuario): en Documentos se ordena por número de presupuesto o factura (también por fecha o nombre)
+   y se filtra por edificio (la dirección de la obra a la que está asociado). */
+function docEdif(d){ return String(d.obra||'').split('‖').map(x=>(x.split(' · ')[2]||'').trim()).filter(Boolean); }
+function docNumero(d){ const f=String(d.origen||'').split('/').pop().replace(/\.[a-z0-9]+$/i,''); const m=f.match(/(?:^|\D)(2\d{4})(?=\D|$)/); if (m) return Number(m[1]); const t=f.match(/\d{3,}/g); return t?Number(t[t.length-1]):0; }
+function dpOrden(a,b){ if (DP.ord==='nombre') return String(a.origen).split('/').pop().localeCompare(String(b.origen).split('/').pop(),'es')||(b.version||1)-(a.version||1);
+  if (DP.ord==='fecha') return (b.anio||0)-(a.anio||0)||String(b.fecha_doc||'').localeCompare(String(a.fecha_doc||''))||(b.id||0)-(a.id||0);
+  return (b.anio||0)-(a.anio||0)||docNumero(b)-docNumero(a)||(b.version||1)-(a.version||1)||(b.id||0)-(a.id||0); }
 const dpMasReciente = (a,b) => (b.anio||0)-(a.anio||0) || String(b.fecha_doc||'').localeCompare(String(a.fecha_doc||'')) || dpNum(b)-dpNum(a) || (b.id||0)-(a.id||0);
 /* buscar documentos del almacén para asociarlos a la obra: los del mismo proveedor y año cercano primero */
 function elegirDocObra(id,k,nom,q0){ const o=obraPorId(id); const y=+(o.anio||anioObra(o)||2026); const ya=new Set(docsObra(o).map(d=>d.id));
