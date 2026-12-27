@@ -185,6 +185,11 @@ function instalarNube(){
     async bandejaSubir(f){ const {error} = await sb.from('bandeja').insert({...f, owner: UID}); if (error) throw error; },
     async bandejaLista(){ const {data, error} = await sb.from('bandeja').select('id,empresa,tipo,nombre,mime,bytes,nota,estado,recogido,subido').order('subido', {ascending:false}).limit(300);
       if (error) throw error; return data || []; },
+    /* 27/12/2026: papelera. Quitar = marcar con fecha (recuperable). Borrar del todo = primero el PDF y después la ficha. */
+    async papelera(id, si){ const {error} = await sb.from('docs_proveedor').update({papelera: si ? new Date().toISOString() : null}).eq('id', id); if (error) throw error; },
+    async borrar(d){ if (!d.papelera) throw new Error('solo se borra lo que está en la papelera');
+      if (d.archivo && !/^https?:/i.test(d.archivo)) { const {error} = await sb.storage.from('proveedores').remove([d.archivo]); if (error) throw error; }
+      const {error} = await sb.from('docs_proveedor').delete().eq('id', d.id); if (error) throw error; },
     async obra(id, obra){ const {error} = await sb.from('docs_proveedor').update({obra}).eq('id', id); if (error) throw error; },
     async url(ruta){ const {data, error} = await sb.storage.from('proveedores').createSignedUrl(ruta, 600); if (error) throw error; return data.signedUrl; },
     /* 16/12/2026: leer el texto de cada PDF del almacén (aquí, en tu navegador) y guardarlo en docs_texto para sacar los precios */

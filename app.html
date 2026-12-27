@@ -1386,7 +1386,7 @@ function dpClasificaNuestro(raiz, rel, f){
 function dpMapa(inp){ const f=inp.files[0]; if (!f) return; f.text().then(t=>{ try { DP.mapa=JSON.parse(t); DP.sub=null; alert('Mapa cargado: '+Object.keys(DP.mapa).length+' documentos. Ahora elige la carpeta PRESUPUESTOS o FRAS EMITIDAS.'); } catch(e){ alert('Ese archivo no es el mapa: '+e.message); } pintar(); }); }
 const DP_MIME={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',rtf:'application/rtf'};
 async function dpCargar(){ if (!window.docsNube||DP.cargando) return; DP.cargando=true; DP.err='';
-  try { DP.docs=await window.docsNube.lista(); } catch(e){ DP.err='No se pudo leer el almacén: '+(e.message||e); } DP.cargando=false; pintar(); }
+  try { const T=await window.docsNube.lista(); DP.papelera=T.filter(d=>d.papelera); DP.docs=T.filter(d=>!d.papelera); } catch(e){ DP.err='No se pudo leer el almacén: '+(e.message||e); } DP.cargando=false; pintar(); }
 function dpElegir(inp){ const fs=[...inp.files]; const L=[], fuera=[];
   for (const f of fs){ const raiz=(f.webkitRelativePath||'').split('/')[0]; const rel=(f.webkitRelativePath||f.name).split('/').slice(1).join('/')||f.name; const c=/^_CORREO /i.test(raiz)?dpClasificaCorreo(rel,f):DP_NUESTRAS.test(raiz)?dpClasificaNuestro(raiz,rel,f):dpClasifica(rel,f); if (c){ c._f=f; L.push(c); } else fuera.push(rel); }
   const ya=new Set((DP.docs||[]).map(d=>d.origen));
@@ -1515,12 +1515,37 @@ function pDocsProv(modo){ modo=modo||'prov'; const esCli=modo==='cli', tit=esCli
     return `<section class="card" style="margin-top:8px;padding:0"><div style="display:flex;justify-content:space-between;padding:10px 14px;cursor:pointer" onclick="DP.abierto[${esc(JSON.stringify(g))}]=!DP.abierto[${esc(JSON.stringify(g))}];pintar()"><b>${ab?'▾':'▸'} ${esc(g)}</b><span class="muted">${Object.keys(ps).length} ${esCli?'clientes':'proveedores'} · ${n} documentos</span></div>
     ${ab?Object.keys(ps).sort((a,b)=>a.localeCompare(b,'es')).map(pv=>{ const ds=ps[pv].sort(dpOrden);
       return `<div style="padding:4px 14px 10px 30px"><div style="font-weight:bold">${esc(pv)} <span class="muted" style="font-weight:normal">· ${ds.length}</span></div>
-      <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${q&&enTexto(d)&&![d.proveedor,d.titulo,d.origen,d.obra].join(' ').toLowerCase().includes(q)?' <span class="chip">lo pone dentro del PDF</span>':''}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td style="white-space:nowrap"><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button> <button class="btn" style="min-height:28px;padding:0 8px" title="Asociar este documento a una obra" onclick="obraParaDoc(${d.id})">📎 Obra</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
-  return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1></div>
+      <div class="tabla"><table><tbody>${ds.map(d=>`<tr><td>${d.anio||''}</td><td>${T[d.tipo]||d.tipo}</td><td style="white-space:normal">${esc(d.origen.split('/').pop())}${q&&enTexto(d)&&![d.proveedor,d.titulo,d.origen,d.obra].join(' ').toLowerCase().includes(q)?' <span class="chip">lo pone dentro del PDF</span>':''}${d.version>1?` <span class="muted">(V${d.version})</span>`:''}${d.aprobada?' <b style="color:#1D8A86">· aprobada</b>':''}${d.obra?` <span class="muted">· obra: ${esc(d.obra)}</span>`:''}</td><td style="white-space:nowrap"><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button> <button class="btn" style="min-height:28px;padding:0 8px" title="Asociar este documento a una obra" onclick="obraParaDoc(${d.id})">📎 Obra</button> <button class="btn" style="min-height:28px;padding:0 8px" title="Mandar a la papelera (se puede recuperar)" onclick="dpQuitar(${d.id})">🗑 Quitar</button></td></tr>`).join('')}</tbody></table></div></div>`; }).join(''):''}</section>`; }).join('');
+  const nPap=(DP.papelera||[]).length;
+  return `<main>${barraEmpresas()}<div class="barra"><h1>${tit}</h1><button class="btn" onclick="dpPapelera()">🗑 Papelera${nPap?` (${nPap})`:''}</button></div>
   <div style="display:flex;gap:8px;align-items:center;margin:4px 0 2px"><span style="font-size:16pt">🔍</span><input id="dpq" placeholder="Escribe aquí lo que buscas: Cibeles, Manu, pladur, Acanto…" value="${esc(DP.q)}" oninput="dpEscribe(this.value)" style="flex:1 1 auto;font-size:13pt;padding:10px;border:2px solid #1D8A86;border-radius:8px"></div>
   <div class="muted" style="font-size:9.5pt;margin-bottom:4px">Busca en el nombre del ${esCli?'cliente':'proveedor'}, del archivo y de la obra, y también <b>dentro del texto del PDF</b> (a partir de 3 letras).${DP.tqCargando?' Buscando dentro de los PDF…':''}</div>
   ${combos}<div class="muted">${L.length} documentos${filtrado?' encontrados':''} · ${esCli?'pulsa un grupo para ver sus clientes':'pulsa un gremio para ver sus proveedores'} · "Ver" abre el PDF original.</div>${filas||'<div class="aviso" style="margin-top:10px">Todavía no hay documentos. Súbelos desde Documentos › Subir documentos.</div>'}</main>`;
 }
+
+/* ================= Papelera de Documentos (27/12/2026, OK del usuario) =================
+   "Quitar" no borra: el documento pasa a la papelera y deja de salir en listas y obras. Desde la papelera se recupera
+   o se borra del todo (PDF + ficha), siempre con aviso. Solo se puede borrar lo que está en la papelera. */
+async function dpQuitar(id){ const d=(DP.docs||[]).find(x=>x.id===id); if (!d) return;
+  if (!confirm(`¿Mandar a la papelera «${d.origen.split('/').pop()}»?\n\nDeja de salir en Documentos y en las obras. Lo puedes recuperar desde la Papelera.`)) return;
+  try { await window.docsNube.papelera(id,true); } catch(e){ return alert('No se pudo quitar: '+(e.message||e)); }
+  d.papelera=new Date().toISOString(); DP.docs=DP.docs.filter(x=>x.id!==id); (DP.papelera=DP.papelera||[]).unshift(d); vista.toast='Documento enviado a la papelera.'; pintar(); }
+function dpPapelera(){ cerrar(); const L=(DP.papelera||[]).slice().sort((a,b)=>String(b.papelera).localeCompare(String(a.papelera)));
+  modal(`<h2 style="margin-top:0">🗑 Papelera de documentos</h2>
+  <div class="aviso" style="margin:6px 0">Aquí está lo que has quitado. <b>Recuperar</b> lo devuelve a su sitio (con su obra). <b>Borrar del todo</b> quita el PDF y su ficha y ya no se puede recuperar.</div>
+  ${L.length?`<div class="tabla"><table><thead><tr><th>Quitado</th><th>Documento</th><th></th></tr></thead><tbody>${L.map(d=>`<tr><td>${fechaCorta(String(d.papelera).slice(0,10))}</td><td style="white-space:normal"><b>${esc(d.proveedor||'')}</b> · ${esc(d.origen.split('/').pop())}${d.obra?`<div class="muted" style="font-size:9pt">obra: ${esc(d.obra)}</div>`:''}</td>
+    <td style="white-space:nowrap"><button class="btn" style="min-height:28px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button> <button class="btn p" style="min-height:28px;padding:0 8px" onclick="dpRecuperar(${d.id})">↩ Recuperar</button> <button class="btn r" style="min-height:28px;padding:0 8px" onclick="dpBorrarDelTodo([${d.id}])">Borrar del todo</button></td></tr>`).join('')}</tbody></table></div>
+    <button class="btn r" style="margin-top:10px" onclick="dpBorrarDelTodo(${esc(JSON.stringify(L.map(d=>d.id)))})">Vaciar la papelera (${L.length})</button>`:'<p class="muted">La papelera está vacía.</p>'}
+  <div style="margin-top:12px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+async function dpRecuperar(id){ const d=(DP.papelera||[]).find(x=>x.id===id); if (!d) return;
+  try { await window.docsNube.papelera(id,false); } catch(e){ return alert('No se pudo recuperar: '+(e.message||e)); }
+  d.papelera=null; DP.papelera=DP.papelera.filter(x=>x.id!==id); DP.docs.push(d); vista.toast='Documento recuperado.'; dpPapelera(); pintar(); }
+async function dpBorrarDelTodo(ids){ const L=(DP.papelera||[]).filter(d=>ids.includes(d.id)); if (!L.length) return;
+  if (!confirm(`Vas a BORRAR DEL TODO ${L.length===1?'este documento':L.length+' documentos'} (el PDF y su ficha).\n\nYa no se podrá recuperar. ¿Seguro?`)) return;
+  let ok=0; const mal=[];
+  for (const d of L){ try { await window.docsNube.borrar(d); ok++; DP.papelera=DP.papelera.filter(x=>x.id!==d.id); } catch(e){ mal.push(d.origen.split('/').pop()+': '+(e.message||e)); } }
+  vista.toast=`${ok} documento${ok===1?'':'s'} borrado${ok===1?'':'s'} del todo.`; if (mal.length) alert('No se pudieron borrar:\n'+mal.join('\n'));
+  dpPapelera(); pintar(); }
 
 /* ================= Documentación de cada obra (13/12/2026, orden del usuario) =================
    Desde los costes de cada obra se abre todo: 1) presupuesto del proveedor, 2) factura del proveedor, 3) presupuesto al cliente,
