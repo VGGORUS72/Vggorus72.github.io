@@ -1529,7 +1529,12 @@ const obraEtiq = o => `${o.anio||2026} · ${o.cliente||''} · ${o.direccion||''}
 const nkO = t => normT(t).replace(/\s+/g,' ').trim();
 function obraPorId(id){ return (D().obras||[]).find(x=>x.id===id) || histTodas().find(x=>x.id===id); }
 /* una factura agrupada (p. ej. "Trabajos varios noviembre") puede ir a varias obras: sus etiquetas van separadas por ‖ */
-function docsObra(o){ const k=nkO(obraEtiq(o)); return (DP.docs||[]).filter(d=>d.obra && String(d.obra).split('‖').some(x=>nkO(x)===k)); }
+/* 27/12/2026: varias obras pueden llamarse igual (p. ej. las de 5 luminarias de un mismo cliente, que se repiten).
+   Entonces el documento se asocia con el nombre + el nº de presupuesto, y solo sale en esa obra.
+   Los documentos asociados antes solo con el nombre siguen saliendo en todas las del mismo nombre hasta que se repartan. */
+function obrasMismoNombre(o){ const k=nkO(obraEtiq(o)), m=new Map(); [...(D().obras||[]),...histTodas()].forEach(x=>{ if (nkO(obraEtiq(x))===k) m.set(x.id,x); }); return [...m.values()]; }
+function etiqDoc(o){ const n=String(o.nPresup||'').trim(); return n && obrasMismoNombre(o).length>1 ? `${obraEtiq(o)} · ${n}` : obraEtiq(o); }
+function docsObra(o){ const e=nkO(etiqDoc(o)), b=nkO(obraEtiq(o)); return (DP.docs||[]).filter(d=>d.obra && String(d.obra).split('‖').some(x=>{ const t=nkO(x); return t===e || t===b; })); }
 const esNuestro = d => DP_CLI.includes((d.gremios||[])[0]);
 function presClienteDe(o){ const n=String(o.nPresup||'').match(/\d{3,}/); if (!n) return {app:[],ant:[]};
   const app=presD().filter(p=>String(p.n)===n[0]); return {app, ant:(typeof PRES_AS!=='undefined'&&PRES_AS?PRES_AS:[]).map((x,i)=>({x,i})).filter(z=>String(z.x.n)===n[0]&&!app.some(p=>p.v==z.x.v))}; }
@@ -1663,7 +1668,7 @@ function elegirDocObra(id,k,nom,q0){ const o=obraPorId(id); const y=+(o.anio||an
     <div class="barra" style="margin-top:8px;justify-content:flex-end"><button class="btn" onclick="cerrar();verDocsDe('${id}')">Volver</button></div>`);
   window._edoP=pinta; pinta(); }
 async function ponDocObra(id,docId,quitar){ const o=obraPorId(id); const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return;
-  const v=quitar?null:obraEtiq(o); try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
+  const v=quitar?null:etiqDoc(o); try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
   if (okDoc(o) && !docsCompletos(o)){ marcaOK(o,null); guardar(); } cerrar(); pintar(); verDocsDe(id); }
 /* 18/12/2026: la otra forma de asociar: desde el documento (presupuesto o factura de proveedor o cliente) se elige la obra */
 function obraParaDoc(docId,q){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; if (q==null) q=window._opdq!=null&&window._opdId===docId?window._opdq:(d.proveedor||''); window._opdq=q; window._opdId=docId;
@@ -1676,7 +1681,7 @@ function obraParaDoc(docId,q){ const d=(DP.docs||[]).find(x=>x.id===docId); if (
     <div class="muted" style="margin:6px 0">Una obra puede tener varios proveedores: asocia aquí el documento de cada uno. Puedes juntar palabras («realia icon») o poner un importe.</div>
     <div class="tabla" style="max-height:50vh">${!qs.length?'<div class="muted" style="padding:8px">Escribe algo para buscar.</div>':L.length?`<table><thead><tr><th>Presup</th><th>Cliente · obra</th><th class="n">Importe</th><th class="n">Coste</th></tr></thead><tbody>${L.slice(0,80).map(o=>`<tr class="click" onclick="ponObraDoc(${docId},'${o.id}')"><td>${esc(o.nPresup||'s/n')}</td><td style="white-space:normal"><b>${esc(o.cliente||'')}</b> · ${esc(o.direccion||'')} · ${esc(o.descripcion||'')}</td><td class="n">${eur(o.presup)}</td><td class="n">${eur(o.coste)}</td></tr>`).join('')}</tbody></table>`:'<div class="muted" style="padding:8px">Ninguna obra coincide.</div>'}</div>
     <div class="barra" style="justify-content:flex-end;gap:8px;margin-top:10px">${d.obra?`<button class="btn" onclick="ponObraDoc(${docId},null)">Quitar de su obra</button>`:''}<button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
-async function ponObraDoc(docId,obraId){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; const o=obraId?obraPorId(obraId):null; const v=o?obraEtiq(o):null;
+async function ponObraDoc(docId,obraId){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; const o=obraId?obraPorId(obraId):null; const v=o?etiqDoc(o):null;
   try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
   if (o && okDoc(o) && !docsCompletos(o)){ marcaOK(o,null); guardar(); } cerrar(); vista.toast=o?'Documento asociado a '+(o.cliente||'')+' · '+(o.descripcion||''):'Documento quitado de su obra.'; pintar(); }
 function quitarDocObra(id,docId){ if (confirm('¿Quitar este documento de la obra? El documento no se borra, solo deja de estar asociado.')) ponDocObra(id,docId,true); }
@@ -3386,7 +3391,7 @@ function cerrar(){ const m=$('#modal'); if(m) { try { m.remove(); } catch(e){} }
 function editarObra(id){
   const o = id ? D().obras.find(x=>x.id===id) : {tieneCod:true};
   const clis = [''].concat([...new Set(D().obras.map(x=>(x.cliente||'').trim()).concat(D().clientes.map(c=>(c.abreviatura||'').trim())).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')));
-  modal(`<h2>${id?'Obra · '+esc(o.descripcion):'Nueva obra'}</h2>${id&&vista.emp==='AS'?`<button type="button" class="btn p" style="margin:0 0 8px" onclick="cerrar();verCostes('${id}')">💶 Costes de la obra</button>`:''}${avisoNoAtender(o.cliente)}<div id="avNoAt"></div>
+  modal(`<h2>${id?'Obra · '+esc(o.descripcion):'Nueva obra'}</h2>${id&&vista.emp==='AS'?`<button type="button" class="btn p" style="margin:0 0 8px" onclick="cerrar();verCostes('${id}')">💶 Costes de la obra</button>`:''}${id?`<button type="button" class="btn ${o.accesoPend?'r':''}" style="margin:0 0 8px 6px" onclick="cerrar();modalAcceso('${id}')">✉ Correo de acceso a la obra${o.accesoPend?' (pendiente)':''}</button>`:''}${avisoNoAtender(o.cliente)}<div id="avNoAt"></div>
     <div class="grid" style="gap:0 16px">
       <div onchange="if(event.target.id==='f_cliente'){ const a=$('#avNoAt'); if(a) a.innerHTML=avisoNoAtender(event.target.value); }">${campo('Cliente','f_cliente',(o.cliente||'').trim(),'select',clis)}
         <button class="btn" style="min-height:30px;margin-top:-6px" onclick="$('#nuevoCli').style.display='block'">+ Cliente nuevo</button>
@@ -3445,11 +3450,104 @@ function guardarObra(id){
   const nuevaAcep = vincObligatoria() && esF(datos.acepta) && !(antes && esF(antes.acepta));
   /* 18/12/2026 (orden del usuario): al poner la fecha final salta la pantalla de facturas (la nuestra y la de cada proveedor) */
   const nuevoFinal = vincObligatoria() && esF(datos.final) && !(antes && esF(antes.final));
+  /* 22/12/2026 (orden del usuario): al poner la fecha de inicio salta el correo de acceso a la obra (personal y vehículos de sus proveedores + Acronem) */
+  const nuevoInicio = esF(datos.inicio) && !(antes && esF(antes.inicio));
   let ob; if (id) ob=Object.assign(D().obras.find(x=>x.id===id), datos);
   else { ob=Object.assign({id:'n'+Date.now()}, datos); D().obras.unshift(ob); }
   if (nuevaAcep) ob.vincPend=datos.acepta;
   if (nuevoFinal) ob.finPend=datos.final;
-  guardar(); cerrar(); pintar(); if (nuevaAcep) modalVinculo(ob.id); else if (nuevoFinal) modalFinObra(ob.id);
+  if (nuevoInicio) ob.accesoPend=datos.inicio;
+  guardar(); cerrar(); pintar(); if (nuevaAcep) modalVinculo(ob.id); else if (nuevoFinal) modalFinObra(ob.id); else if (nuevoInicio) modalAcceso(ob.id);
+}
+/* ===== Personal y vehículos de obra (22/12/2026, orden del usuario) =====
+   Los datos (nombres, documentos, matrículas, correos de cada edificio) van SOLO en los datos privados de la empresa:
+   D().personalProv = { <subcuenta del proveedor> | 'propio': {personas:[{nombre,doc}], vehiculos:[...]} }
+   D().accesosEdif  = { <dirección del control de obra>: {cc:[...], ccParking:[...], para:''} }  */
+function PERS(){ const d=D(); d.personalProv=d.personalProv||{}; return d.personalProv; }
+function persDe(cta){ const P=PERS(); P[cta]=P[cta]||{personas:[],vehiculos:[]}; P[cta].personas=P[cta].personas||[]; P[cta].vehiculos=P[cta].vehiculos||[]; return P[cta]; }
+function nomProvCta(cta){ if (cta==='propio') return (S.empresas[vista.emp]&&S.empresas[vista.emp].razon)||'Mi empresa'; const p=(D().proveedores||[]).find(x=>(x.cuenta||x.codigo)===cta); return p?p.razon:(CO()&&CO().cuentas&&CO().cuentas[cta])||cta; }
+function seccionPersonal(cta, razon){
+  if (!cta) return `<section class="card"><h2>👷 Personal y vehículos para los accesos</h2><div class="aviso">Pon primero su subcuenta para poder guardar su personal.</div></section>`;
+  const x=(PERS()[cta])||{personas:[],vehiculos:[]};
+  return `<section class="card" style="border:2px solid var(--c2)"><h2>👷 Personal y vehículos para los accesos</h2>
+    <div class="muted">Es la gente que mandamos en el correo de acceso de las obras donde trabaja este proveedor.</div>
+    ${(x.personas||[]).length?`<div class="tabla"><table><thead><tr><th>Nombre</th><th>DNI / NIE</th></tr></thead><tbody>${x.personas.map(p=>`<tr><td>${esc(p.nombre)}</td><td>${esc(p.doc||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="muted" style="margin:6px 0">Sin personal todavía.</div>'}
+    <div style="margin:6px 0"><b>Vehículos:</b> ${(x.vehiculos||[]).length?x.vehiculos.map(v=>`<span class="chip">${esc(v)}</span>`).join(''):'<span class="muted">ninguno</span>'}</div>
+    <button class="btn p" onclick="modalPersonal('${esc(cta)}')">Editar personal y vehículos</button></section>`;
+}
+function modalPersonal(cta, volverObra){
+  const x=persDe(cta); window._persCta=cta; window._persVolver=volverObra||'';
+  modal(`<h2>👷 Personal y vehículos · ${esc(nomProvCta(cta))}</h2>
+    <div class="muted">Lo que pongas aquí se guarda solo en tus datos privados. Para quitar a alguien, vacía su nombre.</div>
+    <div class="tabla" style="margin-top:8px"><table><thead><tr><th>Nombre y apellidos</th><th>DNI / NIE</th></tr></thead><tbody id="persF">
+      ${[...x.personas,{nombre:'',doc:''},{nombre:'',doc:''}].map(p=>`<tr><td><input class="pn" value="${esc(p.nombre)}" style="width:100%;font-size:16px"></td><td><input class="pd" value="${esc(p.doc||'')}" style="width:100%;font-size:16px"></td></tr>`).join('')}
+    </tbody></table></div>
+    <button class="btn" style="margin-top:6px" onclick="$('#persF').insertAdjacentHTML('beforeend','<tr><td><input class=pn style=width:100%;font-size:16px></td><td><input class=pd style=width:100%;font-size:16px></td></tr>')">+ Otra persona</button>
+    ${campo('Matrículas de sus vehículos (separadas por comas)','pv_veh',x.vehiculos.join(', '))}
+    <div class="barra" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="cerrar();finPersonal()">Cancelar</button><button class="btn p" onclick="guardarPersonal()">Guardar</button></div>`);
+}
+function guardarPersonal(){
+  const x=persDe(window._persCta);
+  x.personas=[...document.querySelectorAll('#persF tr')].map(tr=>({nombre:tr.querySelector('.pn').value.trim(), doc:tr.querySelector('.pd').value.trim().toUpperCase()})).filter(p=>p.nombre);
+  x.vehiculos=$('#pv_veh').value.split(',').map(v=>v.trim().toUpperCase()).filter(Boolean);
+  guardar(); cerrar(); finPersonal();
+}
+function finPersonal(){ const v=window._persVolver; window._persVolver=''; if (v) modalAcceso(v); else pintar(); }
+function edifAcceso(o){ const A=D().accesosEdif||{}; const k=normTxt(o.direccion); return Object.keys(A).find(x=>normTxt(x)===k) || null; }
+function provsDeObra(o){
+  const noms=new Set((o.costesPrev||[]).map(c=>c.prov).filter(Boolean));
+  const P=(D().presu||[]).filter(p=>String(p.n)===String(o.nPresup||'').trim() && p.estado==='aceptada');
+  P.forEach(p=>(p.items||[]).forEach(it=>(it.costes||[]).forEach(c=>c.prov&&noms.add(c.prov))));
+  const ctas=new Set(); noms.forEach(n=>{ const c=ctaDeProv(n); if (c) ctas.add(c); });
+  (o.accesoProvs||[]).forEach(c=>ctas.add(c));
+  return [...ctas];
+}
+function modalAcceso(id){
+  const o=obraPorId(id); if (!o) return; cerrar(); window._accId=id;
+  const ek=edifAcceso(o), E=ek?(D().accesosEdif[ek]):{};
+  const ctas=[...provsDeObra(o).filter(c=>c!=='propio'), 'propio'];  /* como en tus correos: primero la gente de los proveedores y al final tú */
+  const fi=o.inicio, ff=o.final, fx=f=>{ const [y,m,d]=String(f).slice(0,10).split('-'); return `${+d}/${m}/${y}`; };
+  const dias = esF(ff)&&ff!==fi ? `los días del ${fx(fi)} al ${fx(ff)}` : esF(fi)?`el día ${fx(fi)}`:'';
+  const otros=Object.keys(PERS()).filter(c=>c!=='propio' && !ctas.includes(c) && (PERS()[c].personas||[]).length);
+  modal(`<h2>✉ Correo de acceso · ${esc(o.direccion)} · ${esc(o.descripcion)}</h2>
+    <div class="muted">Marca quién va. El programa no envía nada: abre el correo nuevo en tu Gmail con destinatarios y asunto, y deja el texto copiado para que lo pegues y lo envíes tú.</div>
+    ${ek?'':`<div class="aviso">No tengo guardadas las copias de este edificio (${esc(o.direccion)}). Escríbelas abajo y pulsa "Guardar copias para este edificio".</div>`}
+    ${campo('Para (quien lleva la obra por parte del cliente)','ac_para',o.accesoPara||E.para||'','email')}
+    ${campo('En copia (separadas por comas)','ac_cc',(E.cc||[]).join(', '))}
+    ${(E.ccParking||[]).length?`<label style="display:block;margin:4px 0"><input type="checkbox" id="ac_park"> Se usa el parking (añade ${esc(E.ccParking.join(', '))})</label>`:''}
+    ${campo('Asunto','ac_su',`${(o.direccion||'').trim()} ${(o.descripcion||'').trim()}`.trim())}
+    ${campo('Días de los trabajos','ac_dias',dias)}
+    <div id="acPers">${ctas.map(c=>{ const x=PERS()[c]||{personas:[],vehiculos:[]};
+      return `<section class="card" style="margin:8px 0;padding:8px"><div class="barra" style="justify-content:space-between"><b>${esc(nomProvCta(c))}</b><button class="btn" style="min-height:28px" onclick="cerrar();modalPersonal('${esc(c)}','${esc(id)}')">Editar</button></div>
+        ${(x.personas||[]).length?x.personas.map(p=>`<label style="display:block;font-size:15px"><input type="checkbox" class="ac_p" checked data-t="${esc(p.nombre+(p.doc?' '+p.doc:''))}"> ${esc(p.nombre)} ${p.doc?'<span class="muted">'+esc(p.doc)+'</span>':''}</label>`).join(''):'<div class="muted">Sin personal guardado. Pulsa Editar para añadirlo.</div>'}
+        ${(x.vehiculos||[]).map(v=>`<label style="display:inline-block;margin-right:12px"><input type="checkbox" class="ac_v" checked data-t="${esc(v)}"> 🚐 ${esc(v)}</label>`).join('')}</section>`; }).join('')}</div>
+    ${otros.length?`<div class="campo"><label>Añadir otro proveedor a esta obra</label><select onchange="if(this.value){ const o=obraPorId('${esc(id)}'); (o.accesoProvs=o.accesoProvs||[]).push(this.value); guardar(); modalAcceso('${esc(id)}'); }"><option value="">—</option>${otros.map(c=>`<option value="${esc(c)}">${esc(nomProvCta(c))}</option>`).join('')}</select></div>`:''}
+    <div class="barra" style="margin-top:10px;justify-content:flex-end;flex-wrap:wrap;gap:6px">
+      <button class="btn" onclick="guardarCopiasEdif()">Guardar copias para este edificio</button>
+      <button class="btn" onclick="cerrar()">Ahora no</button>
+      <button class="btn p" onclick="abrirCorreoAcceso()">Abrir en mi Gmail y copiar el texto</button></div>`);
+}
+function textoAcceso(){
+  const h=new Date().getHours(), sal=h<14?'Buenos días':'Buenas tardes', o=obraPorId(window._accId);
+  const P=[...document.querySelectorAll('.ac_p:checked')].map(x=>x.dataset.t), V=[...document.querySelectorAll('.ac_v:checked')].map(x=>x.dataset.t);
+  const dias=$('#ac_dias').value.trim();
+  return `${sal}\n\nPara ${dias||'[días]'} se realizarán los trabajos de ${String(o.descripcion||'').trim()}, las personas que de momento irán a realizar los trabajos son:\n\n${P.join('\n\n')}\n\n${V.length?`Vehículos con matrícula:\n\n${V.join('\n\n')}\n\n`:''}Saludos`;
+}
+function ccAcceso(){ const o=obraPorId(window._accId), ek=edifAcceso(o), E=ek?D().accesosEdif[ek]:{}; const L=$('#ac_cc').value.split(',').map(x=>x.trim()).filter(Boolean); if ($('#ac_park')&&$('#ac_park').checked) (E.ccParking||[]).forEach(x=>L.includes(x)||L.push(x)); return L; }
+function guardarCopiasEdif(){
+  const o=obraPorId(window._accId); const A=D().accesosEdif=D().accesosEdif||{}; const ek=edifAcceso(o)||(o.direccion||'').trim(); if (!ek) return alert('Esta obra no tiene dirección.');
+  A[ek]=Object.assign(A[ek]||{}, {cc:$('#ac_cc').value.split(',').map(x=>x.trim()).filter(Boolean)}); if ($('#ac_para').value.trim()) A[ek].para=$('#ac_para').value.trim();
+  guardar(); alert('Copias guardadas para '+ek+'.');
+}
+function abrirCorreoAcceso(){
+  const o=obraPorId(window._accId); const para=$('#ac_para').value.trim(), cc=ccAcceso(), su=$('#ac_su').value.trim(), txt=textoAcceso();
+  if (!document.querySelectorAll('.ac_p:checked').length) return alert('Marca al menos una persona.');
+  /* sin nombres ni DNI en la dirección web: solo destinatarios y asunto; el texto va al portapapeles */
+  const url='https://mail.google.com/mail/?view=cm&fs=1'+(para?'&to='+encodeURIComponent(para):'')+(cc.length?'&cc='+encodeURIComponent(cc.join(',')):'')+'&su='+encodeURIComponent(su);
+  const fin=()=>{ o.accesoPara=para; o.accesoPend=undefined; o.accesoPreparado=isoD(new Date()); guardar(); window.open(url,'_blank'); cerrar(); pintar();
+    alert('Texto copiado. En el correo nuevo de Gmail pulsa en el cuerpo y pega (Ctrl+V en el ordenador, o mantén pulsado y "Pegar" en el móvil). Revísalo y envíalo tú.'); };
+  if (navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(fin, ()=>{ prompt('Copia este texto (Ctrl+C) y pégalo en el correo:', txt); fin(); });
+  else { prompt('Copia este texto (Ctrl+C) y pégalo en el correo:', txt); fin(); }
 }
 function borrarObra(id){ if(!confirm('¿Borrar esta obra de la PRUEBA? Tu Excel original no se toca.')) return; S.datos[vista.emp].obras = D().obras.filter(x=>x.id!==id); guardar(); cerrar(); pintar(); }
 
@@ -3530,6 +3628,7 @@ function pFicha(){
         ${(c.edificios||[]).length?`<div style="margin-top:8px"><b>Edificios / direcciones donde trabajamos</b><div>${c.edificios.map(e=>`<span class="chip">${esc(e)}</span>`).join('')}</div></div>`:''}
         <div class="muted" style="margin-top:8px">Datos sacados de sus facturas de AS 430 (2024-2026).</div></section>`:''}
     </div>
+    ${vista.tipo==='proveedores'?seccionPersonal(ctaDe(c,'proveedores')||c.codigo, c.razon):''}
     ${(()=>{ const cta=ctaDe(c,vista.tipo), r=resumenCta(cta,vista.tipo); if(!r) return CO()?`<div class="aviso">No encuentro su subcuenta en contabilidad. Escríbela en "Subcuenta contable" para enlazarla.</div>`:'';
       return `<section class="card"><h2>Contabilidad · subcuenta ${cta} · ${esc(nomCta(cta))}</h2>
       <div class="kpis"><div class="kpi"><div class="t">${vista.tipo==='clientes'?'Pendiente de cobro (430)':'Pendiente de pago'}</div><div class="v" style="${Math.abs(r.saldo)>0.01?'color:#C00000':''}">${eur(vista.tipo==='clientes'?r.saldo:-r.saldo)} €</div></div>
