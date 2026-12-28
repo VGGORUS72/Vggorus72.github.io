@@ -1193,6 +1193,22 @@ const PANEL_BLOQUES=[['resumen','Resumen'],['teso','Tesorería'],['obras','Obras
 function panelVer(){ try { const v=JSON.parse(localStorage.getItem('mz_panel_v1')); if (v&&typeof v==='object') return v; } catch(e){} return {}; }
 function panelTog(k){ const v=panelVer(); v[k]=v[k]===false; try { localStorage.setItem('mz_panel_v1', JSON.stringify(v)); } catch(e){} pintar(); }
 const r2e = v => Math.round((Number(v)||0)*100+1e-7)/100;  /* redondeo al céntimo, mitad hacia arriba */
+/* 28/12/2026: avisos del Panel que abren su lista */
+function panelSinVinc(){ if (!vincObligatoria()) return 0; if (window.docsNube && DP.docs==null){ if (!DP.cargando && !DP.err) dpCargar(); return 0; }
+  const y=String(new Date().getFullYear()); return (D().obras||[]).filter(o=>esF(o.acepta)&&String(o.acepta).startsWith(y)&&o.tieneCod!==false&&!vincEstado(o).ok).length; }
+function panelAvisos(k){ cerrar(); const ob=D().obras||[]; const nom=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}${o.nPresup?' ('+esc(o.nPresup)+')':''}`;
+  const T={fact:'Se pueden facturar', fin:'Obras terminadas: falta asociar facturas', cos:'Costes de obra pendientes de tu OK'}[k];
+  const L= k==='fact'? ob.filter(o=>o.finFact==='si' && estado(o).t==='Terminada sin facturar') : k==='fin'? ob.filter(o=>o.finPend) : ob.filter(o=>alertasCostes(o).length);
+  const abre=o=> k==='cos'?`verCostes('${o.id}')`: k==='fin'?`modalFinObra('${o.id}')`:`editarObra('${o.id}')`;
+  modal(`<h2 style="margin-top:0">${T} (${L.length})</h2>
+    ${k==='fact'?'<div class="aviso" style="margin-bottom:8px">Ninguna factura se emite sola: dime cuáles y las hacemos.</div>':''}
+    ${(()=>{ const fl=o=>`<div class="pfila click" onclick="${abre(o)}"><span>${nom(o)}${o.finNota?`<div class="muted" style="font-size:9pt">Queda: ${esc(o.finNota)}</div>`:''}</span><b>${o.presup?eur(o.presup)+' €':''}</b></div>`;
+      if (!L.length) return '<p class="muted">No hay ninguna.</p>';
+      if (k!=='fact') return L.map(fl).join('');
+      /* 28/12/2026: a Realia se le hace una factura al mes; al resto, en cuanto se termina el trabajo */
+      const R=L.filter(o=>/realia/i.test(o.cliente||'')), O=L.filter(o=>!/realia/i.test(o.cliente||''));
+      return (O.length?`<h3 style="margin:6px 0 2px">Facturar cuanto antes</h3>${O.map(fl).join('')}`:'')+(R.length?`<h3 style="margin:12px 0 2px">Realia · para la factura del mes</h3>${R.map(fl).join('')}`:''); })()}
+    <div style="margin-top:12px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 function panelIr(est){ ir('inicio',{filtro:Object.assign({},vista.filtro,{est, q:'', cli:''})}); }
 function datosPanel(){
   const hoyS=isoD(HOY), y=String(HOY.getFullYear());
@@ -1267,6 +1283,12 @@ function pPanel(){
   if (ver('avisos')) { const av=[]; const nPend=(D().pendientes||[]).length, nAv=P.vivas.filter(tieneAviso).length;
     if (venc.length) av.push(fila(`<b style="color:#C00000">Facturas vencidas sin cobrar</b>`, `${venc.length} · ${eur(tVen)} €`, "panelIr('Pendiente de cobro · vencida')", 'neg'));
     if (P.termSF.length) av.push(fila('Obras terminadas sin facturar', String(P.termSF.length), "panelIr('Terminada sin facturar')"));
+    /* 28/12/2026: lo que antes solo salía dentro del control de obra */
+    const listas=P.termSF.filter(o=>o.finFact==='si'); if (listas.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Se pueden facturar</span>`, String(listas.length), "panelAvisos('fact')", 'neg'));
+    const fPend=vincObligatoria()?(D().obras||[]).filter(o=>o.finPend):[]; if (fPend.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Obras terminadas: falta asociar facturas</span>`, String(fPend.length), "panelAvisos('fin')", 'neg'));
+    const nVinc=panelSinVinc(); if (nVinc) av.push(fila(`<span style="color:#C00000;font-weight:bold">Pedidos aprobados sin vincular sus presupuestos</span>`, String(nVinc), "sinVincular()", 'neg'));
+    const nCos=vista.emp==='AS'?(D().obras||[]).filter(o=>alertasCostes(o).length).length:0; if (nCos) av.push(fila(`<span style="color:#C00000;font-weight:bold">Costes de obra pendientes de tu OK</span>`, String(nCos), "panelAvisos('cos')", 'neg'));
+    P.termSF.filter(o=>o.finNota).slice(0,5).forEach(o=>av.push(`<div class="muted">· ${nomO(o)}: queda ${esc(o.finNota)}</div>`));
     if (nAv) av.push(fila('Celdas con aviso en el control de obra', String(nAv), "panelIr('avisos')"));
     if (nPend) av.push(fila('Asientos pendientes de contabilizar', String(nPend), "ir('pendientes')"));
     venc.slice().sort((a,b)=>a.vto.localeCompare(b.vto)).slice(0,5).forEach(x=>av.push(`<div class="muted">· Fra ${esc(x.num)} ${nomO(x.o)} · venció el ${fecha(x.vto)} · ${eur(x.tot)} €</div>`));
@@ -1637,8 +1659,18 @@ function modalFinObra(id){ const o=obraPorId(id); if (!o) return; window._finId=
     <h3 style="margin:14px 0 4px">2 · Facturas de los proveedores ${mk(e.provOK)}</h3>
     <div class="tabla"><table><thead><tr><th>Proveedor</th><th>Su factura</th><th></th></tr></thead><tbody>${filas||'<tr><td colspan="3" class="muted">Esta obra no tiene proveedores apuntados en sus costes.</td></tr>'}</tbody></table></div>
     <button class="btn" style="margin-top:6px" onclick="elegirDocObra('${id}','','','')">+ Asociar factura de otro proveedor</button>
+    <h3 style="margin:14px 0 4px">3 · ¿Facturamos?</h3>
+    <div class="muted" style="margin-bottom:4px">Esto no emite ninguna factura: solo deja el aviso en el Panel de control. La factura se hace cuando tú lo digas.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn ${o.finFact==='si'?'p':''}" onclick="finFacturar('${id}','si')">Sí, ya se puede facturar</button>
+      <button class="btn ${o.finFact==='no'?'p':''}" onclick="finFacturar('${id}','no')">Todavía no</button></div>
+    <label style="display:block;margin-top:8px"><b>Qué queda pendiente</b> <span class="muted">(remates, material, algo a hablar con el cliente…)</span>
+      <textarea id="finNota" rows="2" style="width:100%;font-size:16px" onchange="finNotaG('${id}',this.value)">${esc(o.finNota||'')}</textarea></label>
     <div class="barra" style="margin-top:14px;justify-content:flex-end;gap:8px;flex-wrap:wrap">
       ${e.ok?`<button class="btn p" onclick="finTerminar('${id}')">✓ Terminar: todo asociado</button>`:`<button class="btn" onclick="finLuego('${id}')">Dejarlo para luego (queda en aviso)</button>`}</div>`); }
+/* 28/12/2026: en la obra terminada se marca si ya se puede facturar y qué queda pendiente (sale en los Avisos del Panel) */
+function finFacturar(id,v){ const o=obraPorId(id); if (!o) return; o.finFact=(o.finFact===v?undefined:v); if (!o.finFact) delete o.finFact; guardar(); modalFinObra(id); }
+function finNotaG(id,v){ const o=obraPorId(id); if (!o) return; v=String(v||'').trim(); if (v) o.finNota=v; else delete o.finNota; guardar(); }
 function finTerminar(id){ const o=obraPorId(id); window._finId=null; delete o.finPend; guardar(); cerrar(); vista.toast='Obra terminada con sus facturas asociadas.'; pintar(); }
 function finLuego(id){ const o=obraPorId(id); window._finId=null; o.finPend=o.finPend||o.final||isoD(new Date()); guardar(); cerrar(); vista.toast='Queda en aviso: obra terminada pendiente de asociar facturas.'; pintar(); }
 function avisoFinObra(){ if (!vincObligatoria()) return ''; const L=(D().obras||[]).filter(o=>o.finPend);
