@@ -1196,21 +1196,23 @@ const r2e = v => Math.round((Number(v)||0)*100+1e-7)/100;  /* redondeo al cénti
 /* 28/12/2026: avisos del Panel que abren su lista */
 function panelSinVinc(){ if (!vincObligatoria()) return 0; if (window.docsNube && DP.docs==null){ if (!DP.cargando && !DP.err) dpCargar(); return 0; }
   const y=String(new Date().getFullYear()); return (D().obras||[]).filter(o=>esF(o.acepta)&&String(o.acepta).startsWith(y)&&o.tieneCod!==false&&!vincEstado(o).ok).length; }
-/* 29/12/2026: certificados de estar al corriente con Hacienda y Seguridad Social (Realia los pide con cada factura).
-   Se guardan en Documentos con el gremio CERT_G y su fecha; valen 3 meses (norma de Vicente). Aviso 15 días antes. */
-const CERT_G='Acronem · certificados Hacienda y SS', CERT_DIAS=15;
+/* 29/12/2026 (corregido): certificados de estar al corriente con Hacienda y Seguridad Social.
+   Norma de Vicente (17/12 y 29/12): CADA factura a Realia lleva certificados NUEVOS de ese momento; no vale la caducidad.
+   Él los saca con su firma digital y los sube a la Bandeja; Claude los guarda en Documentos con el gremio CERT_G y su fecha
+   y los adjunta al correo de la factura. El aviso sale cuando hay una factura de Realia emitida sin certificados de su fecha. */
+const CERT_G='Acronem · certificados Hacienda y SS', CERT_MARGEN=10;   /* un certificado sacado hasta 10 días antes de la factura vale para ella */
 const CERT_TIPOS=[['hac','Hacienda',/\bHAD\b|HACIENDA|AEAT|TRIBUTARIA/i],['ss','Seguridad Social',/SEG(\.|URIDAD)?\s*SOCIAL|\bTGSS\b/i]];
-function certCaduca(f){ const d=new Date(String(f).slice(0,10)+'T00:00:00'); d.setMonth(d.getMonth()+3); return isoD(d); }
-function certEstado(){ if (!window.docsNube) return null; if (DP.docs==null){ if (!DP.cargando && !DP.err) dpCargar(); return null; }
-  const L=DP.docs.filter(d=>d.empresa===vista.emp && (d.gremios||[]).includes(CERT_G) && esF(d.fecha_doc));
-  const R={}; CERT_TIPOS.forEach(([k,n,re])=>{ const c=L.filter(d=>re.test(d.titulo||'')).sort((a,b)=>String(b.fecha_doc).localeCompare(String(a.fecha_doc)))[0];
-    R[k]= c? {nombre:n, doc:c, fecha:c.fecha_doc, caduca:certCaduca(c.fecha_doc), dias:Math.round((new Date(certCaduca(c.fecha_doc)+'T00:00:00')-HOY)/864e5)} : {nombre:n, doc:null, dias:-1}; });
+function certDocs(){ if (!window.docsNube) return null; if (DP.docs==null){ if (!DP.cargando && !DP.err) dpCargar(); return null; }
+  return DP.docs.filter(d=>d.empresa===vista.emp && (d.gremios||[]).includes(CERT_G) && esF(d.fecha_doc)); }
+function certFaltan(fechaFra){ const L=certDocs(); if (!L) return null; const desde=masDias(String(fechaFra).slice(0,10),-CERT_MARGEN);
+  return CERT_TIPOS.filter(([k,n,re])=>!L.some(d=>re.test(d.titulo||'') && String(d.fecha_doc)>=desde)).map(([k,n])=>n); }
+function frasRealiaSinCert(){ if (vista.emp!=='AS' || certDocs()==null) return []; const desde=masDias(isoD(HOY),-45), R=[], vistas=new Set();
+  (D().obras||[]).filter(o=>/realia/i.test(o.cliente||'')).forEach(o=>(o.facturas||[]).forEach(f=>{
+    if (!esF(f.fecha) || f.fecha<desde || vistas.has(String(f.num))) return; vistas.add(String(f.num));
+    const falta=certFaltan(f.fecha); if (falta && falta.length) R.push({num:f.num, fecha:f.fecha, falta}); }));
   return R; }
-function certAvisos(fila){ if (vista.emp!=='AS') return []; const R=certEstado(); if (!R) return [];
-  return CERT_TIPOS.map(([k])=>R[k]).filter(c=>c.dias<=CERT_DIAS).map(c=> !c.doc
-    ? fila(`<span style="color:#C00000;font-weight:bold">Certificado de ${c.nombre} para Realia: no hay ninguno</span>`, 'Súbelo', "ir('bandeja')", 'neg')
-    : fila(`<span style="color:#C00000;font-weight:bold">Certificado de ${c.nombre} para Realia: ${c.dias<0?'caducó':'caduca'} el ${fecha(c.caduca)}</span>`, c.dias<0?'Saca otro':`${c.dias} día${c.dias===1?'':'s'}`, c.dias<0?"ir('bandeja')":`dpAbrir('${esc(c.doc.archivo)}')`, 'neg')); }
-function certLinea(){ const R=certEstado(); if (!R) return ''; return `<div class="muted" style="margin:2px 0 4px">Certificados para adjuntar: ${CERT_TIPOS.map(([k])=>R[k]).map(c=>c.doc?`${c.nombre} del ${fecha(c.fecha)} (vale hasta el ${fecha(c.caduca)})`:`${c.nombre}: <b style="color:#C00000">falta</b>`).join(' · ')}</div>`; }
+function certAvisos(fila){ return frasRealiaSinCert().map(x=>fila(`<span style="color:#C00000;font-weight:bold">Fra ${esc(x.num)} de Realia (${fechaCorta(x.fecha)}): faltan los certificados de ${x.falta.join(' y ')}</span>`, 'Súbelos', "ir('bandeja')", 'neg')); }
+function certLinea(){ return `<div class="aviso" style="margin:2px 0 6px">La factura del mes de Realia lleva <b>certificados nuevos de Hacienda y Seguridad Social</b>, sacados el mismo día o unos días antes. Súbelos a la Bandeja y van con el correo de la factura.</div>`; }
 function panelAvisos(k){ cerrar(); const ob=D().obras||[]; const nom=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}${o.nPresup?' ('+esc(o.nPresup)+')':''}`;
   const T={fact:'Se pueden facturar', fin:'Obras terminadas: falta asociar facturas', cos:'Costes de obra pendientes de tu OK'}[k];
   const L= k==='fact'? ob.filter(o=>o.finFact==='si' && estado(o).t==='Terminada sin facturar') : k==='fin'? ob.filter(o=>o.finPend) : ob.filter(o=>alertasCostes(o).length);
