@@ -1196,6 +1196,21 @@ const r2e = v => Math.round((Number(v)||0)*100+1e-7)/100;  /* redondeo al cénti
 /* 28/12/2026: avisos del Panel que abren su lista */
 function panelSinVinc(){ if (!vincObligatoria()) return 0; if (window.docsNube && DP.docs==null){ if (!DP.cargando && !DP.err) dpCargar(); return 0; }
   const y=String(new Date().getFullYear()); return (D().obras||[]).filter(o=>esF(o.acepta)&&String(o.acepta).startsWith(y)&&o.tieneCod!==false&&!vincEstado(o).ok).length; }
+/* 29/12/2026: certificados de estar al corriente con Hacienda y Seguridad Social (Realia los pide con cada factura).
+   Se guardan en Documentos con el gremio CERT_G y su fecha; valen 3 meses (norma de Vicente). Aviso 15 días antes. */
+const CERT_G='Acronem · certificados Hacienda y SS', CERT_DIAS=15;
+const CERT_TIPOS=[['hac','Hacienda',/\bHAD\b|HACIENDA|AEAT|TRIBUTARIA/i],['ss','Seguridad Social',/SEG(\.|URIDAD)?\s*SOCIAL|\bTGSS\b/i]];
+function certCaduca(f){ const d=new Date(String(f).slice(0,10)+'T00:00:00'); d.setMonth(d.getMonth()+3); return isoD(d); }
+function certEstado(){ if (!window.docsNube) return null; if (DP.docs==null){ if (!DP.cargando && !DP.err) dpCargar(); return null; }
+  const L=DP.docs.filter(d=>d.empresa===vista.emp && (d.gremios||[]).includes(CERT_G) && esF(d.fecha_doc));
+  const R={}; CERT_TIPOS.forEach(([k,n,re])=>{ const c=L.filter(d=>re.test(d.titulo||'')).sort((a,b)=>String(b.fecha_doc).localeCompare(String(a.fecha_doc)))[0];
+    R[k]= c? {nombre:n, doc:c, fecha:c.fecha_doc, caduca:certCaduca(c.fecha_doc), dias:Math.round((new Date(certCaduca(c.fecha_doc)+'T00:00:00')-HOY)/864e5)} : {nombre:n, doc:null, dias:-1}; });
+  return R; }
+function certAvisos(fila){ if (vista.emp!=='AS') return []; const R=certEstado(); if (!R) return [];
+  return CERT_TIPOS.map(([k])=>R[k]).filter(c=>c.dias<=CERT_DIAS).map(c=> !c.doc
+    ? fila(`<span style="color:#C00000;font-weight:bold">Certificado de ${c.nombre} para Realia: no hay ninguno</span>`, 'Súbelo', "ir('bandeja')", 'neg')
+    : fila(`<span style="color:#C00000;font-weight:bold">Certificado de ${c.nombre} para Realia: ${c.dias<0?'caducó':'caduca'} el ${fecha(c.caduca)}</span>`, c.dias<0?'Saca otro':`${c.dias} día${c.dias===1?'':'s'}`, c.dias<0?"ir('bandeja')":`dpAbrir('${esc(c.doc.archivo)}')`, 'neg')); }
+function certLinea(){ const R=certEstado(); if (!R) return ''; return `<div class="muted" style="margin:2px 0 4px">Certificados para adjuntar: ${CERT_TIPOS.map(([k])=>R[k]).map(c=>c.doc?`${c.nombre} del ${fecha(c.fecha)} (vale hasta el ${fecha(c.caduca)})`:`${c.nombre}: <b style="color:#C00000">falta</b>`).join(' · ')}</div>`; }
 function panelAvisos(k){ cerrar(); const ob=D().obras||[]; const nom=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}${o.nPresup?' ('+esc(o.nPresup)+')':''}`;
   const T={fact:'Se pueden facturar', fin:'Obras terminadas: falta asociar facturas', cos:'Costes de obra pendientes de tu OK'}[k];
   const L= k==='fact'? ob.filter(o=>o.finFact==='si' && estado(o).t==='Terminada sin facturar') : k==='fin'? ob.filter(o=>o.finPend) : ob.filter(o=>alertasCostes(o).length);
@@ -1207,7 +1222,7 @@ function panelAvisos(k){ cerrar(); const ob=D().obras||[]; const nom=o=>`${esc(o
       if (k!=='fact') return L.map(fl).join('');
       /* 28/12/2026: a Realia se le hace una factura al mes; al resto, en cuanto se termina el trabajo */
       const R=L.filter(o=>/realia/i.test(o.cliente||'')), O=L.filter(o=>!/realia/i.test(o.cliente||''));
-      return (O.length?`<h3 style="margin:6px 0 2px">Facturar cuanto antes</h3>${O.map(fl).join('')}`:'')+(R.length?`<h3 style="margin:12px 0 2px">Realia · para la factura del mes</h3>${R.map(fl).join('')}`:''); })()}
+      return (O.length?`<h3 style="margin:6px 0 2px">Facturar cuanto antes</h3>${O.map(fl).join('')}`:'')+(R.length?`<h3 style="margin:12px 0 2px">Realia · para la factura del mes</h3>${certLinea()}${R.map(fl).join('')}`:''); })()}
     <div style="margin-top:12px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 function panelIr(est){ ir('inicio',{filtro:Object.assign({},vista.filtro,{est, q:'', cli:''})}); }
 function datosPanel(){
@@ -1286,6 +1301,7 @@ function pPanel(){
     /* 28/12/2026: lo que antes solo salía dentro del control de obra */
     const listas=P.termSF.filter(o=>o.finFact==='si'); if (listas.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Se pueden facturar</span>`, String(listas.length), "panelAvisos('fact')", 'neg'));
     const fPend=vincObligatoria()?(D().obras||[]).filter(o=>o.finPend):[]; if (fPend.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Obras terminadas: falta asociar facturas</span>`, String(fPend.length), "panelAvisos('fin')", 'neg'));
+    certAvisos(fila).forEach(x=>av.push(x));
     const nVinc=panelSinVinc(); if (nVinc) av.push(fila(`<span style="color:#C00000;font-weight:bold">Pedidos aprobados sin vincular sus presupuestos</span>`, String(nVinc), "sinVincular()", 'neg'));
     const nCos=vista.emp==='AS'?(D().obras||[]).filter(o=>alertasCostes(o).length).length:0; if (nCos) av.push(fila(`<span style="color:#C00000;font-weight:bold">Costes de obra pendientes de tu OK</span>`, String(nCos), "panelAvisos('cos')", 'neg'));
     P.termSF.filter(o=>o.finNota).slice(0,5).forEach(o=>av.push(`<div class="muted">· ${nomO(o)}: queda ${esc(o.finNota)}</div>`));
