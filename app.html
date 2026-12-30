@@ -3944,9 +3944,9 @@ setTimeout(avisosTrabajo, 1500);
    programa en el ORDENADOR. Ventanita con cuestionario: se puede minimizar en una esquina mientras se dejan los papeles
    en la carpeta compartida, "Ya está subido" deja la marca en sus datos (Claude la ve y recoge la carpeta),
    "Posponer 1 hora" vuelve a salir a la hora y "No hay nada este mes" no molesta más hasta el mes siguiente. */
-const RECOG={carpeta:'C:\\MULTIEMPRESA', tipos:[
+const RECOG={carpeta:'C:\\MULTIEMPRESA', dir:{AS:'AS',GV:'GV',GG:'VG'}, tipos:[
   ['tickets','¿Tienes tickets o gastos con la Visa de este mes (comidas, gasolina, materiales…)?','Tickets'],
-  ['facturas','¿Tienes facturas de proveedores o acreedores en papel o que no te hayan llegado por correo?','Facturas'],
+  ['facturas','¿Tienes facturas o presupuestos (de proveedores, acreedores u otros) en papel o que no te hayan llegado por correo?','Facturas y presupuestos'],
   ['certificados','¿Tienes certificados (Hacienda, Seguridad Social u otros)?','Certificados'],
   ['otros','¿Tienes otros documentos (cartas de Hacienda o del banco, contratos, notificaciones…)?','Otros']], r:{}};
 function recogMes(){ const h=new Date(); return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); }
@@ -3962,7 +3962,7 @@ function recogVer(){ const chip=document.getElementById('recogChip'); if (chip) 
     return `<tr><td style="padding:6px 8px">${t[1]}</td><td style="white-space:nowrap;padding:6px 8px">
       <button class="btn ${v===true?'p':''}" onclick="RECOG.r['${k}_${t[0]}']=true;recogVer()">Sí</button>
       <button class="btn ${v===false?'p':''}" onclick="RECOG.r['${k}_${t[0]}']=false;recogVer()">No</button></td></tr>`; };
-  const si=[]; EMPS.filter(k=>S.empresas[k]).forEach(k=>RECOG.tipos.forEach(t=>{ if (R[k+'_'+t[0]]===true) si.push(`${RECOG.carpeta}\\${k}\\${t[2]}`); }));
+  const si=[]; EMPS.filter(k=>S.empresas[k]).forEach(k=>RECOG.tipos.forEach(t=>{ if (R[k+'_'+t[0]]===true) si.push(`${RECOG.carpeta}\\${RECOG.dir[k]||k}\\${RECOG.dir[k]||k} ${t[2]}`); }));
   const todas=EMPS.filter(k=>S.empresas[k]).every(k=>RECOG.tipos.every(t=>R[k+'_'+t[0]]!==undefined));
   modal(`<h2 style="margin-top:0">📁 Papeles del mes que no llegan por correo</h2>
     <p>Contesta por cada empresa. Lo que tengas, déjalo en la carpeta <b>${esc(RECOG.carpeta)}</b> de tu ordenador, en la subcarpeta de su empresa, y pulsa <b>«Ya está subido»</b>. Yo lo recojo, lo leo y lo anexo a su obra o a la contabilidad, y te pregunto lo que no esté claro.</p>
