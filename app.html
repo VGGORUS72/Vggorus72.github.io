@@ -3940,6 +3940,53 @@ function avisosTrabajo(){ if (window.__DEMO) return; try {
   modal(`<h2 style="margin-top:0">${a.t}</h2><p>${a.x}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${a.ir?`<button class="btn p" onclick="_avHecho('${a.k}');ir('${a.ir}')">Ir a la bandeja</button>`:''}<button class="btn ${a.ir?'':'p'}" onclick="_avHecho('${a.k}')">✔ Hecho</button><button class="btn" onclick="cerrar()">Recordármelo luego</button></div>`);
 } catch(e){} }
 setTimeout(avisosTrabajo, 1500);
+/* 30/12/2026: recogida mensual de papeles que no llegan por correo (AS, GV y GG), el día 10 de cada mes, al abrir el
+   programa en el ORDENADOR. Ventanita con cuestionario: se puede minimizar en una esquina mientras se dejan los papeles
+   en la carpeta compartida, "Ya está subido" deja la marca en sus datos (Claude la ve y recoge la carpeta),
+   "Posponer 1 hora" vuelve a salir a la hora y "No hay nada este mes" no molesta más hasta el mes siguiente. */
+const RECOG={carpeta:'C:\\MULTIEMPRESA', tipos:[
+  ['tickets','¿Tienes tickets o gastos con la Visa de este mes (comidas, gasolina, materiales…)?','Tickets'],
+  ['facturas','¿Tienes facturas de proveedores o acreedores en papel o que no te hayan llegado por correo?','Facturas'],
+  ['certificados','¿Tienes certificados (Hacienda, Seguridad Social u otros)?','Certificados'],
+  ['otros','¿Tienes otros documentos (cartas de Hacienda o del banco, contratos, notificaciones…)?','Otros']], r:{}};
+function recogMes(){ const h=new Date(); return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); }
+function recogToca(){ try {
+  if (window.__DEMO || !window.matchMedia('(pointer:fine)').matches) return false;
+  const h=new Date(); if (h<new Date(2027,0,10) || h.getDate()<10) return false;
+  const m=recogMes(), R=((S.datos.AS||{}).recogidas)||[]; if (R.some(x=>x.mes===m)) return false;
+  return Number(localStorage.getItem('mz_recog_pospuesto')||0)<=Date.now();
+} catch(e){ return false; } }
+function recogNom(k){ return (S.empresas[k]&&S.empresas[k].razon)||k; }
+function recogVer(){ const chip=document.getElementById('recogChip'); if (chip) chip.remove(); const viejo=document.getElementById('modal'), y=viejo?viejo.scrollTop:0; cerrar();
+  const m=recogMes(), R=RECOG.r; const fila=(k,t)=>{ const v=R[k+'_'+t[0]];
+    return `<tr><td style="padding:6px 8px">${t[1]}</td><td style="white-space:nowrap;padding:6px 8px">
+      <button class="btn ${v===true?'p':''}" onclick="RECOG.r['${k}_${t[0]}']=true;recogVer()">Sí</button>
+      <button class="btn ${v===false?'p':''}" onclick="RECOG.r['${k}_${t[0]}']=false;recogVer()">No</button></td></tr>`; };
+  const si=[]; EMPS.filter(k=>S.empresas[k]).forEach(k=>RECOG.tipos.forEach(t=>{ if (R[k+'_'+t[0]]===true) si.push(`${RECOG.carpeta}\\${k}\\${t[2]}`); }));
+  const todas=EMPS.filter(k=>S.empresas[k]).every(k=>RECOG.tipos.every(t=>R[k+'_'+t[0]]!==undefined));
+  modal(`<h2 style="margin-top:0">📁 Papeles del mes que no llegan por correo</h2>
+    <p>Contesta por cada empresa. Lo que tengas, déjalo en la carpeta <b>${esc(RECOG.carpeta)}</b> de tu ordenador, en la subcarpeta de su empresa, y pulsa <b>«Ya está subido»</b>. Yo lo recojo, lo leo y lo anexo a su obra o a la contabilidad, y te pregunto lo que no esté claro.</p>
+    ${EMPS.filter(k=>S.empresas[k]).map(k=>`<h3 style="margin:14px 0 4px">${esc(k)} · ${esc(recogNom(k))}</h3><table style="width:100%;border-collapse:collapse">${RECOG.tipos.map(t=>fila(k,t)).join('')}</table>`).join('')}
+    ${si.length?`<div class="aviso" style="margin-top:12px">Déjalos aquí:<br>${si.map(x=>`<b>${esc(x)}</b>`).join('<br>')}</div>`:''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #C9D6D7">
+      <button class="btn p" ${si.length&&todas?'':'disabled'} onclick="recogFin(false)">✔ Ya está subido</button>
+      <button class="btn" onclick="recogMin()">➖ Minimizar mientras los dejo</button>
+      <button class="btn" onclick="recogPosponer()">⏰ Posponer 1 hora</button>
+      <button class="btn" onclick="recogFin(true)">🚫 No hay nada este mes</button></div>
+    <div class="muted" style="margin-top:8px">«No hay nada este mes» (vacaciones, meses sin papeles…): no te vuelvo a avisar hasta el día 10 del mes que viene. «Ya está subido» se activa cuando hayas contestado todas las preguntas y haya algo que dejar.</div>`);
+  const md=document.getElementById('modal'); if (md){ md.onclick=null; md.scrollTop=y; } }
+function recogMin(){ cerrar(); if (document.getElementById('recogChip')) return; const c=document.createElement('button'); c.id='recogChip'; c.className='btn p';
+  c.style.cssText='position:fixed;right:16px;bottom:16px;z-index:60;box-shadow:0 4px 14px rgba(0,0,0,.25)'; c.textContent='📁 Papeles del mes · abrir'; c.onclick=recogVer; document.body.appendChild(c); }
+function recogPosponer(){ try { localStorage.setItem('mz_recog_pospuesto', String(Date.now()+3600000)); } catch(e){} RECOG.r={}; cerrar(); }
+function recogFin(nada){ if (!nada && !confirm('¿Ya has dejado todo en '+RECOG.carpeta+'?')) return;
+  const d=S.datos.AS=S.datos.AS||{obras:[],clientes:[],proveedores:[]}; d.recogidas=d.recogidas||[];
+  const resp={}; Object.entries(RECOG.r).forEach(([k,v])=>{ if (v===true) resp[k]=true; });
+  d.recogidas.push({mes:recogMes(), f:new Date().toISOString(), nada:!!nada, si:resp, recogido:null});
+  try { localStorage.removeItem('mz_recog_pospuesto'); } catch(e){} RECOG.r={}; guardar(); cerrar();
+  if (!nada) alert('Apuntado. Recojo los papeles de '+RECOG.carpeta+' y te digo en el chat lo que he anexado y lo que tengo que preguntarte.'); }
+/* comprueba cada minuto (tras el aviso del banco, sin pisar otra ventana abierta) */
+setInterval(()=>{ if (!document.getElementById('modal') && !document.getElementById('recogChip') && recogToca()) recogVer(); }, 60000);
+setTimeout(()=>{ if (!document.getElementById('modal') && recogToca()) recogVer(); }, 4000);
 </script>
 <script type="text/plain" id="lib_pdf">/** @license
  *
