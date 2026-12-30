@@ -263,7 +263,19 @@ function instalarNube(){
       for (const r of manual.concat(filas, tusPres, viejas2)) { const k = [String(r[0]).toUpperCase(), r[4], Number(r[5]).toFixed(2), P.sinT(r[6]).replace(/[^a-z0-9]/g, '').slice(0, 80), r[11] === 'G' || r[11] === 'M' ? r[8] : ''].join('|');
         if (vistas.has(k)) continue; vistas.add(k); todo.push(r); }
       const {error} = await sb.from('documentos').upsert({owner: UID, clave: 'base_precios', contenido: JSON.stringify(todo), ts: Date.now()});
-      if (error) throw error; return {leidos, lineas: filas.length, total: todo.length, manual: manual.length, viejas: viejas.length}; } };
+      if (error) throw error; return {leidos, lineas: filas.length, total: todo.length, manual: manual.length, viejas: viejas.length, todo}; },
+    /* 30/12/2026: poner al día solo la lista de precios al abrir "Comparar precios": si hay PDF nuevos sin leer, se leen;
+       si hay textos leídos después de la última lista, se rehace. Si no hay nada nuevo, no hace nada (devuelve null). */
+    async preciosAlDia(aviso){
+      const docs = await this.lista(); const ya = new Set(await this.leidos());
+      const pend = docs.filter(d => /\.pdf$/i.test(d.archivo||'') && !ya.has(d.id)).length;
+      const {data: b} = await sb.from('documentos').select('ts').eq('clave', 'base_precios').maybeSingle();
+      const desde = b && b.ts ? new Date(Number(b.ts)).toISOString() : '1970-01-01';
+      const {count, error} = await sb.from('docs_texto').select('doc_id', {count:'exact', head:true}).gt('leido', desde);
+      if (error) throw error;
+      if (!pend && !count) return null;
+      if (pend) await this.leerTodo(r => aviso({paso:'leyendo', hechos:r.hechos, total:r.total}));
+      return await this.prepararPrecios(r => aviso({paso:'precios', leidos:r.leidos})); } };
   window.salirMultiempresa = async () => { await sb.auth.signOut(); location.reload(); };
 }
 

@@ -859,7 +859,7 @@ function pPresEdit(){ const p=pz(); if (!p) { ir('presupuestos'); return ''; }
     <div class="cpk">${[['Total presupuesto',eur(t.tot)+' €'],['Coste (interno)',eur(t.cos)+' €'],['Beneficio',eur(t.b)+' €'],['Margen sobre coste',t.m==null?'':Math.round(t.m*100)+' %',colorMarg(t.m)]].map(k=>`<div><span>${k[0]}</span><b style="${k[2]?'color:'+k[2]:''}">${k[1]}</b></div>`).join('')}</div>
     <section class="card" style="position:relative"><label class="f" style="margin:0">🔎 Buscar artículo o familia<input id="pz_busca" placeholder="Escribe: pi, pintura, mampara, pladur…" autocomplete="off" oninput="buscarArt(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();const b=document.querySelector('#pz_res button');if(b)b.click();}" ${ro}></label><div id="pz_res"></div></section>
     <section class="card"><datalist id="pz_prov">${provs.map(x=>`<option>${esc(x)}</option>`).join('')}</datalist>${bloques}
-      <div class="barra" style="gap:6px;margin-top:8px"><button class="btn p" onclick="anadirDesdeArticulo()" ${ro}>+ Partida desde artículos (familia → proveedor → precio)</button><button class="btn" onclick="addIt('T')" ${ro}>+ Título de partida</button><button class="btn" onclick="addIt('L')" ${ro}>+ Línea a mano</button></div></section>
+      <div class="barra" style="gap:6px;margin-top:8px"><button class="btn p" onclick="anadirDesdeArticulo()" ${ro}>+ Partida desde artículos (familia → proveedor → precio)</button><button class="btn" onclick="addIt('T')" ${ro}>+ Título de partida</button><button class="btn" onclick="addIt('L')" ${ro}>+ Línea a mano</button><button class="btn" onclick="compararPrecios()">🔍 Comparar precios</button></div></section>
     <section class="card"><h3 style="margin-top:0">Observaciones</h3>${p.obs.map((o,i)=>`<div class="cpl"><input value="${esc(o)}" onchange="pz().obs[${i}]=this.value;guardar()" ${ro} style="flex:1"><button class="btn" onclick="pz().obs.splice(${i},1);guardar();pintar()" ${ro}>✕</button></div>`).join('')}
       <button class="btn" style="min-height:28px" onclick="pz().obs.splice(pz().obs.length-1,0,'');guardar();pintar()" ${ro}>+ Observación (p. ej. FORMA DE PAGO)</button></section>
     <div class="barra" style="gap:6px;flex-wrap:wrap;margin-top:8px">
@@ -938,7 +938,7 @@ function fechaLarga(f){ const [y,m,d]=String(f).split('-'); return `${d}/${m}/${
 /* ---------- Añadir partida desde familias y artículos, con el histórico de precios de cada proveedor (08/12/2026) ----------
    Familia (Mampara, Pladur, Pintura…) → proveedores con los que has trabajado esa familia → sus precios históricos → línea con
    nuestro texto (largo profesional o corto), su unidad y su coste. El título de la partida lo pongo yo según la familia. */
-const PRECIOS = /*PRECIOS*/null;  /* [proveedor, gremio, familia, artículo, ud, precio, texto del proveedor, año, ref, factura] */
+let PRECIOS = /*PRECIOS*/null;  /* [proveedor, gremio, familia, artículo, ud, precio, texto del proveedor, año, ref, factura] */
 const PA = {fam:'', prov:'', q:'', txt:'larga', pos:null};
 function artDe(cod){ return ((ART_AS||{}).articulos||[]).find(a=>a.cod===cod); }
 function famDe(cod){ return ((ART_AS||{}).familias||[]).find(f=>f.cod===cod); }
@@ -2791,9 +2791,18 @@ function cpLineas(){ const ws=normTxt2(CP.q).split(' ').filter(Boolean); if (!ws
       return fb.localeCompare(fa)||a.precio-b.precio; }); }
 /* su presupuesto en el almacén: solo si hay UN documento cuyo nombre lo contiene (si hay dudas, no se enseña) */
 function cpDoc(ref,id){ if (!DP.docs) return null; if (id) return DP.docs.find(d=>d.id===id)||null; const k=normTxt2(ref).trim(); if (!k||k.length<6) return null; const L=DP.docs.filter(d=>normTxt2(d.origen||'').includes(k)); return L.length===1?L[0]:null; }
-function compararPrecios(){ if (!DP.docs && window.docsNube) dpCargar(); modalCP(); }
+function compararPrecios(){ if (!DP.docs && window.docsNube) dpCargar(); modalCP(); cpAlDia(); }
+/* 30/12/2026: al abrir "Comparar precios" se pone al día sola con los presupuestos y facturas de proveedor que hayan
+   entrado en Documentos desde la última vez (lee los PDF nuevos y rehace la lista). Sin nada nuevo, no hace nada. */
+const CPD={enMarcha:false,txt:''};
+async function cpAlDia(){ if (CPD.enMarcha||!window.docsNube||!window.docsNube.preciosAlDia) return; CPD.enMarcha=true;
+  const pon=t=>{ CPD.txt=t; const el=document.getElementById('cp_aldia'); if (el) el.textContent=t; };
+  try { const r=await window.docsNube.preciosAlDia(x=>pon(x.paso==='leyendo'?`Poniendo al día los precios: leyendo documentos nuevos (${x.hechos} de ${x.total})…`:`Poniendo al día los precios: preparando la lista (${x.leidos} documentos)…`));
+    if (r&&Array.isArray(r.todo)){ PRECIOS=r.todo; pon(`Precios al día: ${r.total} precios.`); } else pon('');
+  } catch(e){ pon('No se pudieron poner al día los precios ('+(e.message||e)+'). Se buscan en la lista que había.'); }
+  CPD.enMarcha=false; const q=document.getElementById('cpq'); if (document.getElementById('cp_aldia') && (!q || q.value===CP.q)) modalCP(); }
 function modalCP(){ cerrar();
-  if (!(PRECIOS||[]).length) return modal(`<h2 style="margin-top:0">Comparar precios</h2><div class="aviso">En ${esc(S.empresas[vista.emp].razon)} todavía no hay precios de proveedores guardados.</div><div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`);
+  if (!(PRECIOS||[]).length) return modal(`<h2 style="margin-top:0">Comparar precios</h2><div id="cp_aldia" class="muted">${esc(CPD.txt)}</div><div class="aviso">En ${esc(S.empresas[vista.emp].razon)} todavía no hay precios de proveedores guardados.</div><div class="barra" style="justify-content:flex-end;margin-top:8px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`);
   const todas=CP.q?(()=>{ const g=Object.assign({},CP); CP.ud='';CP.tipo='';CP.prov='';CP.desde=''; const L=cpLineas(); Object.assign(CP,g); return L; })():[];
   const L=cpLineas();
   const uds=[...new Set(todas.map(x=>x.ud))].sort(), provs=[...new Set(todas.map(x=>x.prov))].sort(), anios=[...new Set(todas.map(x=>x.anio).filter(Boolean))].sort((a,b)=>b-a);
@@ -2803,6 +2812,7 @@ function modalCP(){ cerrar();
   const res=Object.values(R).sort((a,b)=>a.ud.localeCompare(b.ud)||a.min-b.min);
   const sel=(v,lista,etq,camp)=>`<select onchange="CP.${camp}=this.value;modalCP()"><option value="">${etq}</option>${lista.map(o=>`<option value="${esc(String(o[0]))}" ${String(o[0])===String(v)?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`;
   modal(`<h2 style="margin-top:0">🔍 Comparar precios de proveedores</h2>
+    <div id="cp_aldia" class="muted" style="color:#0B6E6A;font-weight:700;min-height:1em">${esc(CPD.txt)}</div>
     <div class="muted" style="margin-bottom:6px">Escribe el material (p. ej. <b>pvc</b>, <b>pladur</b>, <b>moqueta</b>) y pulsa Buscar. Sale de los presupuestos y facturas de tus proveedores y de tus propios presupuestos enviados ("Tu presupuesto…": ahí el precio es tu coste y se indica a cuánto lo vendiste), ordenado de más barato a más caro <b>dentro de la misma unidad</b>.</div>
     <div class="barra" style="gap:8px;flex-wrap:wrap">
       <input id="cpq" value="${esc(CP.q)}" placeholder="Material: pvc, pladur, mampara…" style="flex:1 1 220px" onkeydown="if(event.key==='Enter'){CP.q=this.value;CP.ud='';CP.prov='';modalCP()}">
