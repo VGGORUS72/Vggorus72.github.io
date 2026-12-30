@@ -3951,7 +3951,8 @@ const RECOG={carpeta:'C:\\MULTIEMPRESA', dir:{AS:'AS',GV:'GV',GG:'VG'}, tipos:[
   ['prec','Presupuestos recibidos (de proveedores)','Presupuestos recibidos'],
   ['penv','Presupuestos enviados (a clientes)','Presupuestos enviados'],
   ['certificados','Certificados (Hacienda, Seguridad Social u otros)','Certificados'],
-  ['otros','Otros documentos (cartas de Hacienda o del banco, contratos, notificaciones…)','Otros']], r:{}};
+  ['otros','Otros documentos (cartas de Hacienda o del banco, contratos, notificaciones…)','Otros'],
+  ['fotos','Fotos o vídeos de obra','Fotos y vídeos de obra','AS']], r:{}};
 function recogMes(){ const h=new Date(); return h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0'); }
 function recogToca(){ try {
   if (window.__DEMO || !window.matchMedia('(pointer:fine)').matches) return false;
@@ -3970,7 +3971,7 @@ function recogVer(){ const chip=document.getElementById('recogChip'); if (chip) 
   modal(`<h2 style="margin-top:0">📁 Papeles del mes que no llegan por correo</h2>
     <p>Para cada empresa, <b>pulsa lo que tengas este mes</b> (puedes marcar varias cosas) o <b>«Nada de esta empresa»</b>. Abajo te digo en qué carpeta de tu ordenador dejar cada cosa. Cuando lo hayas dejado, pulsa <b>«Ya está subido»</b>: yo lo recojo, lo leo por dentro, lo ordeno en su sitio y te pregunto lo que no esté claro.</p>
     ${E.map(k=>`<h3 style="margin:14px 0 6px">${esc(k)} · ${esc(recogNom(k))} <span class="muted" style="font-weight:400">(carpeta ${esc(RECOG.carpeta)}\\${esc(dir(k))})</span></h3>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">${RECOG.tipos.map(t=>`<button class="btn ${R[k+'_'+t[0]]?'p':''}" onclick="_recogMarca('${k}','${t[0]}')">${R[k+'_'+t[0]]?'✔ ':''}${esc(t[1])}</button>`).join('')}
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${RECOG.tipos.filter(t=>!t[3]||t[3]===k).map(t=>`<button class="btn ${R[k+'_'+t[0]]?'p':''}" onclick="_recogMarca('${k}','${t[0]}')">${R[k+'_'+t[0]]?'✔ ':''}${esc(t[1])}</button>`).join('')}
       <button class="btn ${R[k+'_nada']?'p':''}" onclick="_recogNada('${k}')">${R[k+'_nada']?'✔ ':''}Nada de esta empresa</button></div>`).join('')}
     ${si.length?`<div class="aviso" style="margin-top:12px">Déjalos aquí:<br>${si.map(x=>`<b>${esc(x)}</b>`).join('<br>')}</div>`:''}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #C9D6D7">
