@@ -3930,7 +3930,7 @@ function avisosTrabajo(){ if (window.__DEMO) return; try {
   const h=new Date(); if (h<new Date(2027,0,1)) return;  /* empieza con el arranque del 1/1/2027 */
   const d=h.getDate(), Y=h.getFullYear(), M=h.getMonth(), iso=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
   const L=[];
-  if (d>=10){ const desde=new Date(Y,M,d>=20?20:10); L.push({k:'banco_'+iso(desde), t:'🏦 Toca descargar los extractos del banco', x:'Descarga en Excel los movimientos de AS (Santander, Visa del Santander y El Corte Inglés) y pásamelos por el chat. Con ellos contabilizo cobros y pagos (a Pendientes de contabilizar para tu OK) y actualizo vencimientos, control de obra y panel.'}); }
+  if (d>=10){ const desde=new Date(Y,M,d>=20?20:10); L.push({k:'banco_'+iso(desde), t:'🏦 Toca descargar los extractos del banco', x:'Descarga en Excel los movimientos de AS (Santander, Visa del Santander y El Corte Inglés), déjalos en C:\\MULTIEMPRESA\\AS\\AS Bancos y dímelo en el chat. Con ellos contabilizo cobros y pagos (a Pendientes de contabilizar para tu OK) y actualizo vencimientos, control de obra y panel.'}); }
   const vie=new Date(Y,M,d-((h.getDay()+2)%7)); /* el último viernes (hoy si es viernes) */
   L.push({k:'fotos_'+iso(vie), t:'📷 Toca subir las fotos y tickets de la semana', x:'Sube a la Bandeja de entrada (Documentos › 📷 Bandeja de entrada) las fotos de los tickets y cualquier certificado o documento que no te haya llegado por correo.', ir:'bandeja'});
   const hechos=JSON.parse(localStorage.getItem('mz_avisos_hechos')||'{}');
