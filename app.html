@@ -3606,11 +3606,16 @@ function modalAcceso(id){
   /* 30/12/2026: cualquier proveedor o acreedor (no solo los que ya tienen personal), con buscador */
   const otros=[...new Set([...(D().proveedores||[]).map(p=>p.cuenta||p.codigo).filter(Boolean), ...Object.keys(PERS())])].filter(c=>c!=='propio' && !ctas.includes(c)).sort((a,b)=>nomProvCta(a).localeCompare(nomProvCta(b)));
   const contactos=contactosAcceso(o);
+  window._accSel=new Set(String(o.accesoPara||accParaSugerido(o,E)||'').split(/[;,]/).map(x=>x.trim().toLowerCase()).filter(Boolean));
+  window._accCli=accCliDe(o);
   modal(`<h2>✉ Correo de acceso · ${esc(o.direccion)} · ${esc(o.descripcion)}</h2>
     <div class="muted">Marca quién va y pulsa «Guardar para que Claude prepare el borrador». El programa no envía nada: después me dices en el chat «prepara el correo de acceso de esta obra» y te dejo el borrador en el Gmail de Acronem para que lo revises y lo envíes tú.</div>
     ${ek?'':`<div class="aviso">No tengo guardadas las copias de este edificio (${esc(o.direccion)}). Escríbelas abajo y pulsa "Guardar copias para este edificio".</div>`}
-    <div class="campo"><label>Para (quien lleva la obra por parte del cliente) · escribe para buscar</label><input id="ac_para" list="ac_paraL" value="${esc(o.accesoPara||E.para||'')}" placeholder="Busca por nombre, correo o empresa (Realia…)" autocomplete="off"><datalist id="ac_paraL">${contactos.map(c=>`<option value="${esc(c.email)}">${esc((c.nombre?c.nombre+(c.alias?' ('+c.alias+')':'')+' · ':'')+(c.empresa||''))}</option>`).join('')}</datalist></div>
-    ${campo('En copia (separadas por comas)','ac_cc',(E.cc||[]).join(', '))}
+    <div class="campo"><label>Para (quien lleva la obra por parte del cliente)</label>
+      <div class="barra" style="gap:6px;flex-wrap:wrap"><select id="ac_cli" style="min-height:40px;border-radius:10px;padding:0 10px;flex:0 1 260px" onchange="window._accCli=this.value;accParaPintar()">${accClientes().map(c=>`<option value="${esc(c)}" ${c===window._accCli?'selected':''}>${esc(c)}</option>`).join('')}</select>
+        <input id="ac_otroMail" placeholder="Otro correo (si no está en la lista)" style="flex:1 1 200px;min-height:40px;border-radius:10px;padding:0 10px" onchange="accOtroMail(this.value)"></div>
+      <div id="ac_paraBox" style="margin-top:6px"></div><input type="hidden" id="ac_para" value=""></div>
+    ${campo('En copia (separadas por punto y coma ;)','ac_cc',(E.cc||[]).join('; '))}
     ${(E.ccParking||[]).length?`<label style="display:block;margin:4px 0"><input type="checkbox" id="ac_park"> Se usa el parking (añade ${esc(E.ccParking.join(', '))})</label>`:''}
     ${campo('Asunto','ac_su',`${(o.direccion||'').trim()} ${(o.descripcion||'').trim()}`.trim())}
     ${campo('Días de los trabajos','ac_dias',dias)}
@@ -3623,6 +3628,7 @@ function modalAcceso(id){
       <button class="btn" onclick="guardarCopiasEdif()">Guardar copias para este edificio</button>
       <button class="btn" onclick="cerrar()">Ahora no</button>
       <button class="btn p" onclick="pedirBorradorAcceso()">Guardar para que Claude prepare el borrador</button></div>`);
+  accParaPintar();
 }
 function textoAcceso(){
   const h=new Date().getHours(), sal=h<14?'Buenos días':'Buenas tardes', o=obraPorId(window._accId);
@@ -3630,10 +3636,10 @@ function textoAcceso(){
   const dias=$('#ac_dias').value.trim();
   const d1=(dias||'a partir del día [fecha de inicio]'); return `${sal}\n\n${d1.charAt(0).toUpperCase()+d1.slice(1)} se realizarán los trabajos de ${String(o.descripcion||'').trim()}, las personas que de momento irán a realizar los trabajos son:\n\n${P.join('\n\n')}\n\n${V.length?`Vehículos con matrícula:\n\n${V.join('\n\n')}\n\n`:''}Saludos`;
 }
-function ccAcceso(){ const o=obraPorId(window._accId), ek=edifAcceso(o), E=ek?D().accesosEdif[ek]:{}; const L=$('#ac_cc').value.split(',').map(x=>x.trim()).filter(Boolean); if ($('#ac_park')&&$('#ac_park').checked) (E.ccParking||[]).forEach(x=>L.includes(x)||L.push(x)); return L; }
+function ccAcceso(){ const o=obraPorId(window._accId), ek=edifAcceso(o), E=ek?D().accesosEdif[ek]:{}; const L=$('#ac_cc').value.split(/[;,]/).map(x=>x.trim()).filter(Boolean); if ($('#ac_park')&&$('#ac_park').checked) (E.ccParking||[]).forEach(x=>L.includes(x)||L.push(x)); return L; }
 function guardarCopiasEdif(){
   const o=obraPorId(window._accId); const A=D().accesosEdif=D().accesosEdif||{}; const ek=edifAcceso(o)||(o.direccion||'').trim(); if (!ek) return alert('Esta obra no tiene dirección.');
-  A[ek]=Object.assign(A[ek]||{}, {cc:$('#ac_cc').value.split(',').map(x=>x.trim()).filter(Boolean)}); if ($('#ac_para').value.trim()) A[ek].para=$('#ac_para').value.trim();
+  A[ek]=Object.assign(A[ek]||{}, {cc:$('#ac_cc').value.split(/[;,]/).map(x=>x.trim()).filter(Boolean)}); if ($('#ac_para').value.trim()) A[ek].para=$('#ac_para').value.trim();
   guardar(); alert('Copias guardadas para '+ek+'.');
 }
 function abrirCorreoAcceso(){
@@ -3646,6 +3652,23 @@ function abrirCorreoAcceso(){
   if (navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(fin, ()=>{ prompt('Copia este texto (Ctrl+C) y pégalo en el correo:', txt); fin(); });
   else { prompt('Copia este texto (Ctrl+C) y pégalo en el correo:', txt); fin(); }
 }
+/* 30/12/2026 (tarde): «Para» en dos pasos: primero el cliente y luego sus personas; sale marcada la última persona usada
+   para ese edificio o ese cliente. Los correos se separan con punto y coma. */
+function accClientes(){ const S2=new Set((D().contactosAcceso||[]).filter(x=>!x.noAcceso).map(x=>x.empresa||'Otros')); return [...S2].sort((a,b)=>a.localeCompare(b)); }
+function accCliDe(o){ const L=accClientes(), c=normTxt(o.cliente||''); return L.find(x=>normTxt(x)===c)||L.find(x=>c&&(c.startsWith(normTxt(x))||normTxt(x).startsWith(c)))||L[0]||''; }
+function accParaSugerido(o,E){ if (E&&E.para) return E.para; const c=normTxt(o.cliente||'');
+  const L=(D().obras||[]).filter(x=>x!==o&&x.accesoPara&&normTxt(x.cliente||'')===c).sort((a,b)=>String((b.accesoPedido||{}).fecha||b.accesoPreparado||'').localeCompare(String((a.accesoPedido||{}).fecha||a.accesoPreparado||'')));
+  return L.length?L[0].accesoPara:''; }
+function accParaSync(){ const el=$('#ac_para'); if (el) el.value=[...window._accSel].join('; '); }
+function accParaPintar(){ const box=$('#ac_paraBox'); if (!box) return; const cli=window._accCli;
+  const P=(D().contactosAcceso||[]).filter(x=>!x.noAcceso&&(x.empresa||'Otros')===cli);
+  const extra=[...window._accSel].filter(e=>!P.some(x=>x.email.toLowerCase()===e));
+  box.innerHTML=P.map(x=>`<label style="display:flex;align-items:center;gap:8px;font-size:15px;margin:3px 0"><input type="checkbox" style="width:auto;margin:0" ${window._accSel.has(x.email.toLowerCase())?'checked':''} onchange="accMarca('${esc(x.email)}',this.checked)"> ${esc(x.nombre||x.email)}${x.alias?' ('+esc(x.alias)+')':''} <span class="muted">${esc(x.email)}</span></label>`).join('')
+    +(extra.length?`<div class="muted" style="margin-top:4px">También marcados: ${extra.map(e=>`<label style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><input type="checkbox" style="width:auto;margin:0" checked onchange="accMarca('${esc(e)}',this.checked)"> ${esc(e)}</label>`).join('')}</div>`:'')
+    +(P.length?'':'<div class="muted">No hay personas guardadas de este cliente. Escribe su correo en «Otro correo».</div>');
+  accParaSync(); }
+function accMarca(e,si){ e=String(e).toLowerCase(); if (si) window._accSel.add(e); else window._accSel.delete(e); accParaSync(); }
+function accOtroMail(v){ const e=String(v||'').trim().toLowerCase(); if (!e) return; if (!/^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$/.test(e)) return alert('Ese correo no parece correcto.'); window._accSel.add(e); $('#ac_otroMail').value=''; accParaPintar(); }
 /* 30/12/2026: añadir proveedor buscando por su nombre */
 function accAnadirProv(id,nom){ const o=obraPorId(id); if (!o||!nom) return; const n=String(nom).trim().toLowerCase();
   const c=[...new Set([...(D().proveedores||[]).map(p=>p.cuenta||p.codigo).filter(Boolean), ...Object.keys(PERS())])].find(x=>nomProvCta(x).trim().toLowerCase()===n||String(x)===String(nom).trim());
@@ -3661,7 +3684,7 @@ function contactosAcceso(o){ const L=(D().contactosAcceso||[]).filter(x=>!x.noAc
 function pedirBorradorAcceso(){
   const o=obraPorId(window._accId); const para=$('#ac_para').value.trim(), cc=ccAcceso(), su=$('#ac_su').value.trim(), txt=textoAcceso();
   if (!document.querySelectorAll('.ac_p:checked').length) return alert('Marca al menos una persona.');
-  if (para){ const C=D().contactosAcceso=D().contactosAcceso||[]; if (!C.some(x=>x.email===para)) C.push({email:para, empresa:o.cliente||''}); }
+  if (para){ const C=D().contactosAcceso=D().contactosAcceso||[]; para.split(/[;,]/).map(x=>x.trim().toLowerCase()).filter(Boolean).forEach(e=>{ if (!C.some(x=>x.email.toLowerCase()===e)) C.push({email:e, empresa:window._accCli||o.cliente||''}); }); }
   o.accesoPara=para; o.accesoPend=undefined; o.accesoPedido={para, cc, asunto:su, texto:txt, fecha:new Date().toISOString(), borrador:null};
   guardar(); cerrar(); pintar();
   alert('Guardado en la obra. Ahora dime en el chat: «prepara el correo de acceso de '+(o.direccion||'')+' '+(o.descripcion||'')+'» y te dejo el borrador en el Gmail de Acronem para que lo revises y lo envíes tú.'); }
