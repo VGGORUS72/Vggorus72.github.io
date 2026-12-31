@@ -2737,6 +2737,8 @@ function proponer(mv){
   if (cands.length>1){ const k=cands.filter(z=>{ const w=normTxt(CO().cuentas[z.c]).slice(0,6); return w && normTxt(texto).includes(w); }); if (k.length) cands=k; }
   const w=Object.keys(CO().cuentas).filter(c=>c.length===10&&pref.includes(c.slice(0,3))).find(c=>{ const n=normTxt(CO().cuentas[c]).slice(0,7); return n.length>=5 && normTxt(texto).includes(n); });
   if (cands.length===1 && (!w || w===cands[0].c)) return {cp:cands[0].c, por:`Factura ${cands[0].x.num} (${fechaCorta(cands[0].x.f)})`, fra:cands[0].x.num};
+  if (mv.imp>0){ const C=[]; (D().obras||[]).forEach(o=>(o.facturas||[]).forEach(f=>{ if (!f.cobro && f.importe && Math.abs(r2e(f.importe*1.21)-Math.abs(mv.imp))<0.02) C.push({o,f}); }));   /* 31/12/2026: factura del control de obra aún sin contabilizar */
+    if (C.length===1){ const cl=cliDeObra(C[0].o); return {cp:(cl&&cl.cuenta)||w||'', por:`Factura ${C[0].f.num} del control de obra`, fra:C[0].f.num}; } }
   if (w) return {cp:w, por:'Por el nombre'};
   const h=sugerir(texto); if (h) return {cp:h, por:'Por conceptos anteriores'};
   return {cp:'', por:''}; }
@@ -3589,6 +3591,20 @@ function editarObra(id){
       ${id?`<button class="btn r" onclick="borrarObra('${id}')">Borrar de la prueba</button>`:''}
       <button class="btn" onclick="cerrar()">Cancelar</button><button class="btn p" onclick="guardarObra('${id||''}')">Guardar</button></div>`);
 }
+/* 31/12/2026 (Vicente: «automatizado y sincronizado»): al poner una factura nuestra en la obra se pone sola su fecha de
+   vencimiento y su asiento de venta va a «Pendientes de contabilizar», copiando cómo se hicieron las de ese cliente */
+function cliDeObra(o){ const n=normT(o.cliente||''); return (D().clientes||[]).find(c=>normT(c.abreviatura||'')===n) || (D().clientes||[]).find(c=>n && normT(c.razon||'').startsWith(n)) || null; }
+function ultVentaCli(cta){ if (!CO()||!cta) return null; for (let i=CO().asientos.length-1;i>=0;i--){ const a=CO().asientos[i]; if (a[4].some(l=>l[0]===cta) && a[4].some(l=>l[0].startsWith('705'))) return a; } return null; }
+function diasPagoCli(o){ const c=cliDeObra(o); const d=parseInt(c&&c.diasPago,10); if (d>0) return d;
+  const L=[]; (D().obras||[]).forEach(x=>{ if (x.cliente!==o.cliente) return; (x.facturas||[]).forEach(f=>{ if (esF(f.fecha)&&esF(f.vto)){ const k=Math.round((new Date(f.vto)-new Date(f.fecha))/864e5); if (k>0&&k<200) L.push(k); } }); });
+  if (!L.length) return null; L.sort((a,b)=>a-b); return L[Math.floor(L.length/2)]; }
+function sumarDias(f,d){ const x=new Date(String(f).slice(0,10)+'T12:00:00'); x.setDate(x.getDate()+d); return isoD(x); }
+function asientoVentaPend(o,f){ const c=cliDeObra(o); const cta=c&&c.cuenta; const id='auto-venta-'+f.num; if (!cta||!f.importe||pends().some(x=>x.id===id)) return false;
+  if (CO()&&CO().asientos.some(a=>/Fra\s*0*/.test(a[2])&&String(a[2]).replace(/\D+/g,' ').trim().split(' ').includes(String(f.num).replace(/^26/,''))&&a[4].some(l=>l[0]===cta))) return false;   /* ya contabilizada */
+  const prev=ultVentaCli(cta), c705=(prev&&prev[4].find(l=>l[0].startsWith('705'))||['7050000000'])[0], c477=(prev&&prev[4].find(l=>l[0].startsWith('477'))||['4770000016'])[0];
+  const base=r2e(f.importe), iva=r2e(base*0.21);
+  pends().push({id, fecha:f.fecha||isoD(new Date()), concepto:`Ntra Fra ${f.num}`, tipo:'Venta', origen:`Control de obra · ${o.cliente||''} · ${o.descripcion||''}`, lineas:[[cta, r2e(base+iva)],[c705,-base],[c477,-iva]]});
+  return true; }
 function guardarObra(id){
   const v = k => $('#f_'+k).value.trim();
   const num = k => v(k)==='' ? null : Number(v(k).replace(',','.'));
@@ -3598,6 +3614,8 @@ function guardarObra(id){
   if (antes && (antes.tieneCod!==false)!==datos.tieneCod){ const hoy=isoD(new Date()); (antes.historialSit=antes.historialSit||[]).push({f:hoy,a:datos.tieneCod?'retomada':'aparcada'}); if (datos.tieneCod){ datos.retomada=hoy; antes.aparcadaDesde=undefined; } else datos.aparcadaDesde=hoy; }
   /* facturas de la obra (una o varias parciales) */
   const fr = [...document.querySelectorAll('#fras tr')].map(tr=>{ const g=c=>tr.querySelector('.'+c).value.trim(); return {num:g('fn'), fecha:g('ff')||null, importe:g('fi')===''?null:Number(g('fi').replace(',','.')), vto:g('fv')||null, cobro:(tr.querySelector('.fc').dataset.hist&&!g('fc'))?'hist':(g('fc')||null)}; }).filter(f=>f.num||f.importe);
+  { const tmp={cliente:datos.cliente}; const dp=diasPagoCli(tmp); fr.forEach(f=>{ if (f.num && esF(f.fecha) && !f.vto && dp) f.vto=sumarDias(f.fecha,dp); }); }
+  const nuevasFras = fr.filter(f=>f.num && f.importe && !(antes && (antes.facturas||[]).some(x=>String(x.num)===String(f.num))));
   datos.facturas = fr;
   datos.fra = fr.map(f=>f.num).filter(Boolean).join('-');
   datos.fact = fr.length ? fr.reduce((a,f)=>a+(f.importe||0),0) : ((antes&&!antes.facturas)?antes.fact:null);
@@ -3620,6 +3638,8 @@ function guardarObra(id){
   if (nuevaAcep) ob.vincPend=datos.acepta;
   if (nuevoFinal) ob.finPend=datos.final;
   if (nuevoInicio) ob.accesoPend=datos.inicio;
+  let nAs=0; nuevasFras.forEach(f=>{ if (asientoVentaPend(ob,f)) nAs++; }); if (nAs) vista.toast=`Factura puesta en la obra y su asiento de venta en «Pendientes de contabilizar» (${nAs}).`;
+  else if (nuevasFras.length && !(cliDeObra(ob)||{}).cuenta) vista.toast=`Factura puesta en la obra. Su asiento no se ha podido preparar: «${ob.cliente||''}» no tiene ficha de cliente con su cuenta 430.`;
   guardar(); cerrar(); pintar(); if (nuevaAcep) modalVinculo(ob.id); else if (nuevoFinal) modalFinObra(ob.id); else if (nuevoInicio) modalAcceso(ob.id);
 }
 /* ===== Personal y vehículos de obra (22/12/2026, orden del usuario) =====
