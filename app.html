@@ -1189,7 +1189,7 @@ function pPrevision(){
    Pantalla principal al entrar al programa. Solo lo vivo: nada de lo aparcado (tieneCod false) ni lo anulado.
    Cobros pendientes con IVA. Sin control horario ni costes de personal. Cada cifra abre su detalle.
    Cada aparato recuerda qué bloques quieres ver. */
-const PANEL_BLOQUES=[['resumen','Resumen'],['teso','Tesorería'],['obras','Obras'],['pres','Presupuestos'],['costes','Costes'],['ind','Indicadores'],['cal','Obras en marcha'],['avisos','Avisos']];
+const PANEL_BLOQUES=[['resumen','Resumen'],['teso','Tesorería'],['obras','Obras'],['pres','Presupuestos'],['costes','Costes'],['prev','Previsión'],['ind','Indicadores'],['cal','Obras en marcha'],['avisos','Avisos']];
 function panelVer(){ try { const v=JSON.parse(localStorage.getItem('mz_panel_v1')); if (v&&typeof v==='object') return v; } catch(e){} return {}; }
 function panelTog(k){ const v=panelVer(); v[k]=v[k]===false; try { localStorage.setItem('mz_panel_v1', JSON.stringify(v)); } catch(e){} pintar(); }
 const r2e = v => Math.round((Number(v)||0)*100+1e-7)/100;  /* redondeo al céntimo, mitad hacia arriba */
@@ -1213,6 +1213,13 @@ function frasRealiaSinCert(){ if (vista.emp!=='AS' || certDocs()==null) return [
   return R; }
 function certAvisos(fila){ return frasRealiaSinCert().map(x=>fila(`<span style="color:#C00000;font-weight:bold">Fra ${esc(x.num)} de Realia (${fechaCorta(x.fecha)}): faltan los certificados de ${x.falta.join(' y ')}</span>`, 'Súbelos', "ir('bandeja')", 'neg')); }
 function certLinea(){ return `<div class="aviso" style="margin:2px 0 6px">La factura del mes de Realia lleva <b>certificados nuevos de Hacienda y Seguridad Social</b>, sacados el mismo día o unos días antes. Súbelos a la Bandeja y van con el correo de la factura.</div>`; }
+/* 30/12/2026: detalle de los pagos previstos de lo aprobado, por obra */
+function panelPrev(){ cerrar(); const X=datosPanel().prev; const nom=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}${o.nPresup?' ('+esc(o.nPresup)+')':''}`;
+  const L=X.pagos.slice().sort((a,b)=>(a.f||'9999').localeCompare(b.f||'9999'));
+  modal(`<h2 style="margin-top:0">Pagos previstos de lo aprobado · ${eur(X.tPagos)} €</h2>
+    <div class="muted" style="margin-bottom:8px">Con IVA al 21 %. Fecha = final de la obra. Cuando llega la factura del proveedor vale su importe; lo pagado se quita al subir el banco.</div>
+    ${L.length?L.map(p=>`<div class="pfila${p.o?' click':''}" ${p.o?`onclick="cerrar();verCostes('${p.o.id}')"`:''}><span>${p.f?fecha(p.f):'<i>sin fecha</i>'} · ${p.o?nom(p.o):esc(p.prov)}<div class="muted" style="font-size:9pt">${p.tipo}${p.prov?' · '+esc(p.prov):''}</div></span><b>${eur(p.imp)} €</b></div>`).join(''):'<p class="muted">No hay pagos previstos.</p>'}
+    <div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 function panelAvisos(k){ cerrar(); const ob=D().obras||[]; const nom=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}${o.nPresup?' ('+esc(o.nPresup)+')':''}`;
   const T={fact:'Se pueden facturar', fin:'Obras terminadas: falta asociar facturas', cos:'Costes de obra pendientes de tu OK'}[k];
   const L= k==='fact'? ob.filter(o=>o.finFact==='si' && estado(o).t==='Terminada sin facturar') : k==='fin'? ob.filter(o=>o.finPend) : ob.filter(o=>alertasCostes(o).length);
@@ -1237,9 +1244,11 @@ function datosPanel(){
   const est=o=>estado(o).t;
   const termSF=vivas.filter(o=>aprobada(o) && est(o)==='Terminada sin facturar');   /* solo lo aprobado: las cortesías no se facturan */
   const curso=vivas.filter(o=>aprobada(o) && est(o).startsWith('En curso'));
-  const porFact=o=>Math.max(0,(Number(o.presup)||0)-(Number(o.fact)||0));
+  /* 30/12/2026: lo que queda por facturar sale de las FACTURAS de verdad, no de la columna Fact. (que es «a facturar») */
+  const porFact=o=>Math.max(0,r2e((Number(o.presup)||0)-factReal(o)));
   const enviados=vivas.filter(o=>!aprobada(o) && esF(o.presu) && !/^no\b/i.test(String(o.acepta||'').trim()));
-  const vivoObras=[...termSF,...curso];
+  /* 30/12/2026: lo vivo = TODO lo aprobado que aún no está cobrado (también lo aprobado sin empezar) */
+  const vivoObras=vivas.filter(o=>aprobada(o) && !est(o).startsWith('Cobrada') && !est(o).startsWith('Terminada · detalle'));
   /* contabilidad: bancos, pagos pendientes e impuestos */
   let banco=null, ultBanco='', pagos=[], imps=[], ultAs='';
   if (CO()){ banco=0; for (const a of CO().asientos){ if (a[1]>ultAs) ultAs=a[1]; for (const [c,v] of a[4]) if (c.startsWith('572')){ banco+=v; if (a[1]>ultBanco) ultBanco=a[1]; } }
@@ -1247,8 +1256,47 @@ function datosPanel(){
   const sinTeso=S.empresas[vista.emp].tesoreria==='102';
   /* indicadores del año: obras aprobadas cuyo año (final, inicio, aceptación…) es el actual */
   const delAnio=ob.filter(o=>cuenta(o) && String(anioObra(o))===y);
-  const factAnio=sumA(delAnio,o=>o.fact), presAnio=sumA(delAnio,o=>o.presup), cosAnio=sumA(delAnio,o=>o.coste);
-  return {hoyS,y,ob,vivas,cob,termSF,curso,porFact,enviados,vivoObras,banco,ultBanco,ultAs,pagos,imps,sinTeso,delAnio,factAnio,presAnio,cosAnio};
+  /* 30/12/2026: una sola cuenta con el control de obra (totCO: mismas sumas, coste real si los costes están cerrados) */
+  const TA=totCO(delAnio), factAnio=TA.sF, presAnio=TA.sP, cosAnio=TA.sC;
+  const prev=previsionAprobado(vivas, vivoObras, cob, porFact);
+  return {hoyS,y,ob,vivas,cob,termSF,curso,porFact,enviados,vivoObras,banco,ultBanco,ultAs,pagos,imps,sinTeso,delAnio,factAnio,presAnio,cosAnio,prev};
+}
+/* 30/12/2026 (OK de Vicente): previsión de lo aprobado. Sale de las obras, NO de la contabilidad (la contabilidad solo
+   sirve para contrastar). Reglas suyas: todo el coste de una obra aprobada es pago previsto, con IVA al 21 % para todos;
+   si ya hay factura del proveedor vale su importe; fecha del pago = final de la obra (sin final = sin fecha); lo que ya
+   está pagado se quita al subir el banco. Las obras ya cobradas no cuentan, salvo sus facturas de proveedor sin pagar. */
+/* facturado DE VERDAD: las facturas de la obra; sin facturas, solo si tiene nº de factura (la columna Fact. es «a facturar») */
+function factReal(o){ if (o.facturas) return sumA(o.facturas,f=>f.importe); return o.fra?(Number(o.fact)||0):0; }
+const IVA_PREV=0.21, PREV_INICIO='2026-12-30';
+function costeObraCO(o){ return Number(o.cierreCostes?o.cierreCostes.real:o.coste)||0; }
+function previsionAprobado(vivas, vivoObras, cob, porFact){
+  /* facturas de proveedor ya recibidas y SIN PAGAR: manda la contabilidad (y, desde 2027, el banco que suba él) */
+  const ab=CO()?abiertas(['400','410'],-1).filter(x=>!x.cta.startsWith('4009') && !/VISA|LEASING/i.test(nomCta(x.cta))):[];
+  const pagos=ab.map(x=>({o:null, prov:nomCta(x.cta), imp:r2e(x.imp), f:x.f, tipo:'factura recibida sin pagar'}));
+  /* coste de lo aprobado cuya factura de proveedor aún no ha llegado: todo el coste, con IVA al 21 %, fecha = final de la obra */
+  let ivaSop=0;
+  const conFact=o=>{ try { return facturasObra(o); } catch(e){ return []; } };
+  vivoObras.forEach(o=>{ const F=conFact(o);
+    /* facturas del proveedor ya recibidas (leídas del correo y guardadas en su obra) que aún no están en la contabilidad:
+       cuentan como recibidas y sin pagar; cuando entran en la contabilidad se reconocen por su número y no se cuentan dos veces */
+    const nums=new Set(F.map(x=>String((x.con||'').match(/\d+/)||'')));
+    const FR=(o.factRecibidas||[]).filter(r=>!nums.has(String(r.num)));
+    FR.forEach(r=>pagos.push({o, prov:r.prov, imp:r2e(r.base*(1+IVA_PREV)), f:r.f||'', tipo:`factura ${r.num} recibida, aún sin contabilizar`}));
+    /* punto de partida (30/12/2026, Vicente): lo terminado antes de esa fecha ya está facturado y pagado por los proveedores;
+       solo cuenta lo que quede sin pagar en la contabilidad o las facturas recibidas aún sin contabilizar */
+    if (esF(o.final) && String(o.final).slice(0,10)<PREV_INICIO) return;
+    const sinFact=Math.max(0, r2e(costeObraCO(o) - sumA(F,x=>x.base) - sumA(FR,r=>r.base) - sumA(o.costesReales||[],c=>c.imp)));
+    if (sinFact>0.004){ const iva=r2e(sinFact*IVA_PREV); ivaSop+=iva; pagos.push({o, prov:'', imp:r2e(sinFact+iva), base:sinFact, f:esF(o.final)?String(o.final).slice(0,10):'', tipo:'factura del proveedor por llegar'}); } });
+  const porFacturar=sumA(vivoObras,porFact), ivaRep=r2e(porFacturar*IVA_PREV);
+  const cobros=r2e(porFacturar+ivaRep+sumA(cob,x=>x.tot));
+  const tPagos=r2e(sumA(pagos,x=>x.imp)), tRecibidas=r2e(sumA(ab,x=>x.imp));
+  /* IVA ya contabilizado de los trimestres aún sin presentar (repercutido 477 − soportado 472) */
+  let ivaTrim=0, trims=[]; if (CO()){ const hoy=isoD(HOY), Y=HOY.getFullYear();
+    for (const [y,q] of [[Y-1,4],[Y,1],[Y,2],[Y,3],[Y,4]]){ const d=`${y}-${String(q*3-2).padStart(2,'0')}-01`, h=`${y}-${String(q*3).padStart(2,'0')}-31`;
+      const lim=q===4?`${y+1}-01-30`:`${y}-${String(q*3+1).padStart(2,'0')}-20`; if (d>hoy || lim<hoy) continue;
+      let v=0; for (const a of CO().asientos){ if (a[1]<d||a[1]>h) continue; for (const [c,x] of a[4]){ if (c.startsWith('477')) v-=x; else if (c.startsWith('472')) v-=x; } }
+      ivaTrim+=r2e(v); trims.push(`${q}T ${y}`); } }
+  return {pagos, tPagos, tRecibidas, porFacturar, ivaRep, ivaSop:r2e(ivaSop), cobros, ivaTrim:r2e(ivaTrim), trims, hayConta:!!CO()};
 }
 function pPanel(){
   const P=datosPanel(), V=panelVer(), ver=k=>V[k]!==false, E=S.empresas[vista.emp];
@@ -1287,13 +1335,28 @@ function pPanel(){
     ${fila('Importe aprobado de lo vivo', eur(impViv)+' €', "panelIr('En curso')")}
     ${fila('Coste previsto', eur(cosViv)+' €', "ir('px_costes')", 'neg')}
     ${fila('Beneficio previsto', eur(impViv-cosViv)+' €', "ir('px_rentab')", impViv-cosViv<0?'neg':'pos')}
-    ${fila('% margen previsto', impViv?Math.round((impViv-cosViv)/impViv*100)+' %':'—', "ir('px_rentab')")}</section>`);
+    ${fila('% margen previsto (sobre coste)', cosViv?Math.round((impViv-cosViv)/cosViv*100)+' %':'—', "ir('px_rentab')")}
+    <div class="muted">Todo lo aprobado que aún no está cobrado, también lo que no ha empezado.</div></section>`);
+  if (ver('prev') && P.prev) { const X=P.prev, sinF=X.pagos.filter(p=>!p.f), conF=X.pagos.filter(p=>p.f).sort((a,b)=>a.f.localeCompare(b.f));
+    cards.push(`<section class="card pcard"><h2>Previsión de lo aprobado <small class="muted">sale de las obras, no de la contabilidad</small></h2>
+    ${fila('+ Cobros previstos (con IVA)', eur(X.cobros)+' €', "panelIr('Pendiente de cobro')", 'pos')}
+    <div class="muted">Por facturar ${eur(X.porFacturar)} € + IVA ${eur(X.ivaRep)} € · facturado sin cobrar ${eur(X.cobros-X.porFacturar-X.ivaRep)} €</div>
+    ${fila('− Pagos previstos a proveedores (con IVA)', eur(X.tPagos)+' €', "panelPrev()", 'neg')}
+    <div class="muted">Facturas recibidas sin pagar ${eur(X.tRecibidas)} € + facturas por llegar de lo aprobado ${eur(r2e(X.tPagos-X.tRecibidas))} € (IVA al 21 %, fecha = final de la obra${sinF.length?`; ${sinF.length} sin fecha`:''})</div>
+    ${fila('IVA repercutido previsto (lo que falta facturar)', eur(X.ivaRep)+' €')}
+    ${fila('IVA soportado previsto (facturas por recibir)', eur(X.ivaSop)+' €')}
+    ${X.hayConta?fila(`IVA ya contabilizado sin presentar (${X.trims.join(', ')||'—'})`, eur(X.ivaTrim)+' €'):''}
+    ${(()=>{ const t=r2e(X.ivaTrim+X.ivaRep-X.ivaSop); return fila('<b>IVA a pagar previsto</b>', eur(t)+' €', "ir('fiscal')", t>0?'neg':'pos'); })()}
+    ${fila('<b>Saldo previsto de lo aprobado</b>', eur(r2e(X.cobros-X.tPagos))+' €', '', X.cobros-X.tPagos<0?'neg':'pos')}
+    <div class="muted" style="margin-top:6px">Lo que ya tiene factura lo marca la contabilidad (pagada o no). Si una factura de proveedor no está unida a su obra, su coste sigue saliendo como «por llegar»: únela en «Facturas de proveedor → obra».</div>
+    ${conF.filter(p=>p.o).slice(0,5).map(p=>`<div class="muted">· ${fecha(p.f)} · ${nomO(p.o)}: ${eur(p.imp)} €</div>`).join('')}</section>`); }
   if (ver('ind')) cards.push(`<section class="card pcard"><h2>Indicadores ${P.y} <small class="muted">obras aprobadas</small></h2>
     ${fila('Obras del año', String(P.delAnio.length), "panelIr('todas')")}
     ${fila('Facturado (sin IVA)', eur(P.factAnio)+' €', "ir('emitidas')")}
     ${fila('Importe aprobado', eur(P.presAnio)+' €', "ir('px_rentab')")}
     ${fila('Beneficio (importe − coste)', eur(P.presAnio-P.cosAnio)+' €', "ir('px_rentab')", P.presAnio-P.cosAnio<0?'neg':'pos')}
-    ${fila('% margen', P.presAnio?Math.round((P.presAnio-P.cosAnio)/P.presAnio*100)+' %':'—', "ir('px_rentab')")}</section>`);
+    ${fila('% margen (sobre coste)', P.cosAnio?Math.round((P.presAnio-P.cosAnio)/P.cosAnio*100)+' %':'—', "ir('px_rentab')")}
+    <div class="muted">Solo obras aprobadas de ${P.y}. El control de obra suma además lo que aún no está aceptado.</div></section>`);
   if (ver('cal')) { const L=P.curso.slice().sort((a,b)=>String(a.inicio||'9').localeCompare(String(b.inicio||'9')));
     cards.push(`<section class="card pcard"><h2>Obras en marcha <small class="muted">inicio y final del control de obra</small></h2>
     ${L.length?L.slice(0,10).map(o=>fila(nomO(o), `${o.inicio?fechaCorta(o.inicio):'—'} → ${esF(o.final)?fechaCorta(o.final):'sin final'}`, `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay obras en curso.</div>'}</section>`); }
@@ -1799,6 +1862,8 @@ Object.defineProperty(window,'ALIAS_PROV',{configurable:true,get:()=>Object.assi
 const normT = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const palabras = s => new Set((normT(s).match(/[a-z]{4,}/g)||[]).filter(w=>!['para','sumi','insta','instalacion','suministro','edif','planta','otros','varios','trabajos','reparacion','reparaciones'].includes(w)));
 function vincD(){ return D().vinculos=D().vinculos||{}; }
+/* 30/12/2026: una factura de proveedor con trabajos de varias obras se reparte: «reparto:idObra=importe;idObra=importe» (base sin IVA) */
+function repartoV(v){ if (typeof v!=='string'||!v.startsWith('reparto:')) return null; return v.slice(8).split(';').map(t=>{ const [id,imp]=t.split('='); return [id, Number(imp)||0]; }).filter(x=>x[0]); }
 function factProv(){
   if (!CO()) return [];
   const R=[];
@@ -1833,7 +1898,7 @@ function vinculosAuto(){
   F.forEach(x=>{ if (V[x.id]) return; let cand=ob.map(o=>Object.assign({o},puntua(x,o,x.base))).filter(c=>c.s>=40).sort((a,b)=>b.s-a.s);
     props.push({x, cand:cand.slice(0,6)}); });
   /* reparto: cada factura a una obra; una obra no se llena por encima de su coste con vínculos automáticos */
-  const lleno={}; Object.entries(V).forEach(([id,v])=>{ if (v&&v!=='no'){ const f=F.find(z=>z.id===id); if (f) lleno[v]=(lleno[v]||0)+f.base; } });
+  const lleno={}; Object.entries(V).forEach(([id,v])=>{ const R=repartoV(v); if (R){ R.forEach(([oid,imp])=>lleno[oid]=(lleno[oid]||0)+imp); return; } if (v&&v!=='no'){ const f=F.find(z=>z.id===id); if (f) lleno[v]=(lleno[v]||0)+f.base; } });
   const pares=[]; props.forEach(p=>p.cand.forEach((c,i)=>pares.push({p,c,i})));
   pares.sort((a,b)=>b.c.s-a.c.s);
   const asig={};
@@ -1844,7 +1909,8 @@ function vinculosAuto(){
   _vc={key, F, props, asig}; return _vc; }
 /* coste real de una obra: facturas confirmadas + automáticas de confianza alta + costes apuntados a mano */
 function facturasObra(o){ const {F,asig}=vinculosAuto(), V=vincD(); const R=[];
-  F.forEach(x=>{ if (V[x.id]===o.id) R.push(Object.assign({estado:'confirmada'},x)); else if (!V[x.id] && asig[x.id] && asig[x.id].o.id===o.id && asig[x.id].conf==='alta') R.push(Object.assign({estado:'automática'},x)); });
+  F.forEach(x=>{ const RP=repartoV(V[x.id]); if (RP){ const t=RP.find(r=>r[0]===o.id); if (t) R.push(Object.assign({estado:'confirmada', repartida:true},x,{base:t[1]})); return; }
+    if (V[x.id]===o.id) R.push(Object.assign({estado:'confirmada'},x)); else if (!V[x.id] && asig[x.id] && asig[x.id].o.id===o.id && asig[x.id].conf==='alta') R.push(Object.assign({estado:'automática'},x)); });
   return R; }
 function costeSinFactura(o){ return sumA((o.costesPrev||[]).filter(c=>c.prov && noFactura(c.prov) && c.tipo!=='gratis'), c=>c.imp); }  /* proveedores que no facturan: fuera de contabilidad */
 function costeReal(o){ return facturasObra(o).reduce((t,x)=>t+x.base,0) + sumA(o.costesReales||[], c=>c.imp) + costeSinFactura(o); }
@@ -1867,7 +1933,7 @@ function pVincular(){
         ${opciones.slice(0,60).map(o=>`<option value="${o.id}" ${ov===o?'selected':''}>${esc(nomO(o)).slice(0,80)} · coste ${eur(o.coste)}</option>`).join('')}</select>
         <button class="btn" style="min-height:30px;padding:0 8px;margin-top:4px" onclick="buscarObraFra('${x.id}')">🔍 Buscar obra</button>
         ${!v&&a?`<div class="muted">${esc(a.why.join(' · '))}</div>`:''}</td>
-      <td style="white-space:nowrap">${v?(v==='no'?'<span class="chip">no es de obra</span>':'<span class="chip" style="background:#E3F2E6;color:#1E7B34">confirmada</span>'):a?chip(a.conf):''}
+      <td style="white-space:nowrap">${repartoV(v)?`<span class="chip" style="background:#E3F2E6;color:#1E7B34">repartida</span><div class="muted" style="white-space:normal">${repartoV(v).map(([oid,imp])=>{ const oo=(D().obras||[]).find(o=>o.id===oid); return esc(oo?oo.descripcion:oid)+' '+eur(imp)+' €'; }).join(' · ')}</div>`:v?(v==='no'?'<span class="chip">no es de obra</span>':'<span class="chip" style="background:#E3F2E6;color:#1E7B34">confirmada</span>'):a?chip(a.conf):''}
       ${!v&&a?`<button class="btn" style="min-height:28px;padding:0 8px" onclick="vincD()['${x.id}']='${a.o.id}';_vc=null;guardar();pintar()" title="Confirmar esta obra">✓</button>`:''}</td></tr>`; }).join('');
   const bt=(k,t,n)=>`<button class="btn ${filtro===k?'p':''}" onclick="PX.vf='${k}';pintar()">${t} (${n})</button>`;
   return `<section class="card" style="margin-top:10px">
