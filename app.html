@@ -1243,12 +1243,13 @@ function datosPanel(){
     const v=esF(f.vto)?String(f.vto).slice(0,10):(esF(o.vto)?String(o.vto).slice(0,10):''); cob.push({o, num:f.num||o.fra, base:b, tot:r2e(b+r2e(b*0.21)), vto:v, ven:!!v&&v<hoyS}); }));
   const est=o=>estado(o).t;
   const termSF=vivas.filter(o=>aprobada(o) && est(o)==='Terminada sin facturar');   /* solo lo aprobado: las cortesías no se facturan */
-  const curso=vivas.filter(o=>aprobada(o) && est(o).startsWith('En curso'));
   /* 30/12/2026: lo que queda por facturar sale de las FACTURAS de verdad, no de la columna Fact. (que es «a facturar») */
   const porFact=o=>Math.max(0,r2e((Number(o.presup)||0)-factReal(o)));
   const enviados=vivas.filter(o=>!aprobada(o) && esF(o.presu) && !/^no\b/i.test(String(o.acepta||'').trim()));
   /* 30/12/2026: lo vivo = TODO lo aprobado que aún no está cobrado (también lo aprobado sin empezar) */
   const vivoObras=vivas.filter(o=>aprobada(o) && !est(o).startsWith('Cobrada') && !est(o).startsWith('Terminada · detalle'));
+  /* 31/12/2026 (Vicente): en curso / en marcha = aprobada SIN fecha final, esté facturada o no */
+  const curso=vivoObras.filter(o=>!esF(o.final));
   /* contabilidad: bancos, pagos pendientes e impuestos */
   let banco=null, ultBanco='', pagos=[], imps=[], ultAs='';
   if (CO()){ banco=0; for (const a of CO().asientos){ if (a[1]>ultAs) ultAs=a[1]; for (const [c,v] of a[4]) if (c.startsWith('572')){ banco+=v; if (a[1]>ultBanco) ultBanco=a[1]; } }
@@ -1257,7 +1258,7 @@ function datosPanel(){
   /* indicadores del año: obras aprobadas cuyo año (final, inicio, aceptación…) es el actual */
   const delAnio=ob.filter(o=>cuenta(o) && String(anioObra(o))===y);
   /* 30/12/2026: una sola cuenta con el control de obra (totCO: mismas sumas, coste real si los costes están cerrados) */
-  const TA=totCO(delAnio), factAnio=TA.sF, presAnio=TA.sP, cosAnio=TA.sC;
+  const TA=totCO(delAnio), factAnio=sumA(delAnio,factReal), presAnio=TA.sP, cosAnio=TA.sC;   /* facturado = facturas de verdad */
   const prev=previsionAprobado(vivas, vivoObras, cob, porFact);
   return {hoyS,y,ob,vivas,cob,termSF,curso,porFact,enviados,vivoObras,banco,ultBanco,ultAs,pagos,imps,sinTeso,delAnio,factAnio,presAnio,cosAnio,prev};
 }
@@ -1290,20 +1291,20 @@ function previsionAprobado(vivas, vivoObras, cob, porFact){
   const porFacturar=sumA(vivoObras,porFact), ivaRep=r2e(porFacturar*IVA_PREV);
   const cobros=r2e(porFacturar+ivaRep+sumA(cob,x=>x.tot));
   const tPagos=r2e(sumA(pagos,x=>x.imp)), tRecibidas=r2e(sumA(ab,x=>x.imp));
-  /* IVA ya contabilizado de los trimestres aún sin presentar (repercutido 477 − soportado 472) */
-  let ivaTrim=0, trims=[]; if (CO()){ const hoy=isoD(HOY), Y=HOY.getFullYear();
-    for (const [y,q] of [[Y-1,4],[Y,1],[Y,2],[Y,3],[Y,4]]){ const d=`${y}-${String(q*3-2).padStart(2,'0')}-01`, h=`${y}-${String(q*3).padStart(2,'0')}-31`;
-      const lim=q===4?`${y+1}-01-30`:`${y}-${String(q*3+1).padStart(2,'0')}-20`; if (d>hoy || lim<hoy) continue;
-      let v=0; for (const a of CO().asientos){ if (a[1]<d||a[1]>h) continue; for (const [c,x] of a[4]){ if (c.startsWith('477')) v-=x; else if (c.startsWith('472')) v-=x; } }
-      ivaTrim+=r2e(v); trims.push(`${q}T ${y}`); } }
-  return {pagos, tPagos, tRecibidas, porFacturar, ivaRep, ivaSop:r2e(ivaSop), cobros, ivaTrim:r2e(ivaTrim), trims, hayConta:!!CO()};
+  /* IVA del trimestre: la MISMA estimación del 303 que sale en Tesorería (contabilizado + facturas emitidas sin contabilizar
+     − proveedores de obras terminadas sin factura); una sola cuenta para todo el programa (31/12/2026) */
+  let ivaTrim=0, trims=[]; try { impPagables().filter(x=>x.m==='303').forEach(x=>{ ivaTrim+=x.imp; trims.push(x.per); }); } catch(e){}
+  ivaTrim=r2e(ivaTrim);
+  const tFR=r2e(sumA(pagos.filter(p=>/sin contabilizar/.test(p.tipo)),x=>x.imp));
+  return {tFR, pagos, tPagos, tRecibidas, porFacturar, ivaRep, ivaSop:r2e(ivaSop), cobros, ivaTrim:r2e(ivaTrim), trims, hayConta:!!CO()};
 }
 function pPanel(){
   const P=datosPanel(), V=panelVer(), ver=k=>V[k]!==false, E=S.empresas[vista.emp];
   const tCob=sumA(P.cob,x=>x.tot), venc=P.cob.filter(x=>x.ven), tVen=sumA(venc,x=>x.tot);
   const tPag=sumA(P.pagos,x=>x.imp), tImp=sumA(P.imps,x=>x.imp);
   const tTerm=sumA(P.termSF,P.porFact), tCurso=sumA(P.curso,P.porFact), tEnv=sumA(P.enviados,o=>o.presup);
-  const cosViv=sumA(P.vivoObras,o=>o.coste), impViv=sumA(P.vivoObras,o=>o.presup);
+  const cursoPF=P.curso.filter(o=>P.porFact(o)>0.004);   /* en marcha con algo aún por facturar */
+  const cosViv=sumA(P.vivoObras,costeObraCO), impViv=sumA(P.vivoObras,o=>o.presup);   /* mismo coste que el control de obra */
   const fila=(t,v,on,cls='')=>`<div class="pfila${on?' click':''}" ${on?`onclick="${on}"`:''}><span>${t}</span><b class="${cls}">${v}</b></div>`;
   const K=(t,v,s,on,c='')=>`<div class="card kpi pk ${c}${on?' click':''}" ${on?`onclick="${on}"`:''}><div class="t">${t}</div><div class="v">${v}</div><div class="muted">${s}</div></div>`;
   const nomO=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}`;
@@ -1311,7 +1312,7 @@ function pPanel(){
   if (ver('resumen')) blq.push(`<div class="kpis pkpis">
     ${K('Cobros pendientes (con IVA)', eur(tCob)+' €', `${P.cob.length} factura(s)${venc.length?` · <b style="color:#C00000">${venc.length} vencida(s): ${eur(tVen)} €</b>`:''}`, "panelIr('Pendiente de cobro')")}
     ${CO()?K('Pagos pendientes', eur(tPag)+' €', `Proveedores y acreedores · contabilidad hasta ${fecha(P.ultAs)}`, "ir('px_cobrospagos')", 'ro'):''}
-    ${K('Obras por facturar', `${P.termSF.length+P.curso.length} · ${eur(tTerm+tCurso)} €`, `${P.termSF.length} terminada(s) sin factura · ${P.curso.length} en curso (sin IVA)`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
+    ${K('Obras por facturar', `${P.termSF.length+cursoPF.length} · ${eur(tTerm+tCurso)} €`, `${P.termSF.length} terminada(s) sin factura · ${cursoPF.length} en marcha con algo por facturar (sin IVA)`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
     ${K('Presupuestos sin respuesta', `${P.enviados.length} · ${eur(tEnv)} €`, 'Enviados y vivos (sin los aparcados)', "ir('presupuestos')")}
   </div>`);
   const cards=[];
@@ -1325,14 +1326,14 @@ function pPanel(){
     ${CO()?`<div class="muted" style="margin-top:6px">Bancos, pagos e impuestos salen de la contabilidad (Datisa manda); los cobros, del control de obra.</div>`:''}</section>`);
   if (ver('obras')) cards.push(`<section class="card pcard"><h2>Obras <small class="muted">solo lo vivo</small></h2>
     ${fila('Terminadas sin facturar', `${P.termSF.length} · ${eur(tTerm)} €`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
-    ${fila('En curso', `${P.curso.length} · ${eur(tCurso)} €`, "panelIr('En curso')")}
+    ${fila('En marcha', `${P.curso.length} obras · ${eur(tCurso)} € por facturar`, "document.getElementById('pmarcha')&&document.getElementById('pmarcha').scrollIntoView({behavior:'smooth'})")}
     ${fila('Pendientes de cobro', `${P.cob.length} · ${eur(tCob)} €`, "panelIr('Pendiente de cobro')")}
     ${P.termSF.slice(0,6).map(o=>fila(nomO(o), eur(P.porFact(o))+' €', `editarObra('${o.id}')`)).join('')}</section>`);
   if (ver('pres')) cards.push(`<section class="card pcard"><h2>Presupuestos <small class="muted">enviados sin respuesta</small></h2>
     ${P.enviados.length?P.enviados.slice().sort((a,b)=>String(b.presu).localeCompare(String(a.presu))).slice(0,8).map(o=>fila(`${fechaCorta(o.presu)} · ${o.nPresup?esc(o.nPresup)+' · ':''}${nomO(o)}`, o.presup?eur(o.presup)+' €':'sin importe', `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay presupuestos vivos esperando respuesta.</div>'}
     ${P.enviados.length>8?`<div class="muted">y ${P.enviados.length-8} más</div>`:''}</section>`);
   if (ver('costes') && P.vivoObras.length) cards.push(`<section class="card pcard"><h2>Costes <small class="muted">obras vivas</small></h2>
-    ${fila('Importe aprobado de lo vivo', eur(impViv)+' €', "panelIr('En curso')")}
+    ${fila('Importe aprobado de lo vivo', eur(impViv)+' €', "ir('px_rentab')")}
     ${fila('Coste previsto', eur(cosViv)+' €', "ir('px_costes')", 'neg')}
     ${fila('Beneficio previsto', eur(impViv-cosViv)+' €', "ir('px_rentab')", impViv-cosViv<0?'neg':'pos')}
     ${fila('% margen previsto (sobre coste)', cosViv?Math.round((impViv-cosViv)/cosViv*100)+' %':'—', "ir('px_rentab')")}
@@ -1342,10 +1343,10 @@ function pPanel(){
     ${fila('+ Cobros previstos (con IVA)', eur(X.cobros)+' €', "panelIr('Pendiente de cobro')", 'pos')}
     <div class="muted">Por facturar ${eur(X.porFacturar)} € + IVA ${eur(X.ivaRep)} € · facturado sin cobrar ${eur(X.cobros-X.porFacturar-X.ivaRep)} €</div>
     ${fila('− Pagos previstos a proveedores (con IVA)', eur(X.tPagos)+' €', "panelPrev()", 'neg')}
-    <div class="muted">Facturas recibidas sin pagar ${eur(X.tRecibidas)} € + facturas por llegar de lo aprobado ${eur(r2e(X.tPagos-X.tRecibidas))} € (IVA al 21 %, fecha = final de la obra${sinF.length?`; ${sinF.length} sin fecha`:''})</div>
+    <div class="muted">Facturas de proveedor sin pagar en la contabilidad ${eur(X.tRecibidas)} € (sin Visa ni leasing) + recibidas aún sin contabilizar ${eur(X.tFR)} € + por llegar de obras sin terminar ${eur(r2e(X.tPagos-X.tRecibidas-X.tFR))} € · IVA al 21 %, fecha = final de la obra</div>
     ${fila('IVA repercutido previsto (lo que falta facturar)', eur(X.ivaRep)+' €')}
     ${fila('IVA soportado previsto (facturas por recibir)', eur(X.ivaSop)+' €')}
-    ${X.hayConta?fila(`IVA ya contabilizado sin presentar (${X.trims.join(', ')||'—'})`, eur(X.ivaTrim)+' €'):''}
+    ${X.hayConta?fila(`IVA del 303 ${X.trims.join(', ')||''} (el mismo de Tesorería)`, eur(X.ivaTrim)+' €'):''}
     ${(()=>{ const t=r2e(X.ivaTrim+X.ivaRep-X.ivaSop); return fila('<b>IVA a pagar previsto</b>', eur(t)+' €', "ir('fiscal')", t>0?'neg':'pos'); })()}
     ${fila('<b>Saldo previsto de lo aprobado</b>', eur(r2e(X.cobros-X.tPagos))+' €', '', X.cobros-X.tPagos<0?'neg':'pos')}
     <div class="muted" style="margin-top:6px">Lo que ya tiene factura lo marca la contabilidad (pagada o no). Si una factura de proveedor no está unida a su obra, su coste sigue saliendo como «por llegar»: únela en «Facturas de proveedor → obra».</div>
@@ -1357,9 +1358,11 @@ function pPanel(){
     ${fila('Beneficio (importe − coste)', eur(P.presAnio-P.cosAnio)+' €', "ir('px_rentab')", P.presAnio-P.cosAnio<0?'neg':'pos')}
     ${fila('% margen (sobre coste)', P.cosAnio?Math.round((P.presAnio-P.cosAnio)/P.cosAnio*100)+' %':'—', "ir('px_rentab')")}
     <div class="muted">Solo obras aprobadas de ${P.y}. El control de obra suma además lo que aún no está aceptado.</div></section>`);
-  if (ver('cal')) { const L=P.curso.slice().sort((a,b)=>String(a.inicio||'9').localeCompare(String(b.inicio||'9')));
-    cards.push(`<section class="card pcard"><h2>Obras en marcha <small class="muted">inicio y final del control de obra</small></h2>
-    ${L.length?L.slice(0,10).map(o=>fila(nomO(o), `${o.inicio?fechaCorta(o.inicio):'—'} → ${esF(o.final)?fechaCorta(o.final):'sin final'}`, `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay obras en curso.</div>'}</section>`); }
+  /* 31/12/2026 (Vicente): en marcha = toda obra aprobada SIN fecha final, esté facturada o no (el estado lo marca la facturación) */
+  if (ver('cal')) { const L=P.curso.slice().sort((a,b)=>String(esF(a.inicio)?a.inicio:'9').localeCompare(String(esF(b.inicio)?b.inicio:'9')));
+    cards.push(`<section class="card pcard" id="pmarcha"><h2>Obras en marcha <small class="muted">aprobadas sin fecha final</small></h2>
+    ${L.length?L.slice(0,15).map(o=>fila(nomO(o), esF(o.inicio)?`${fechaCorta(o.inicio)} → sin final`:'<span style="color:#C00000">sin inicio</span>', `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay obras en marcha.</div>'}
+    <div class="muted">Obras aprobadas sin fecha final. Pulsa una para poner su inicio o su final.</div></section>`); }
   if (ver('avisos')) { const av=[]; const nPend=(D().pendientes||[]).length, nAv=P.vivas.filter(tieneAviso).length;
     if (venc.length) av.push(fila(`<b style="color:#C00000">Facturas vencidas sin cobrar</b>`, `${venc.length} · ${eur(tVen)} €`, "panelIr('Pendiente de cobro · vencida')", 'neg'));
     if (P.termSF.length) av.push(fila('Obras terminadas sin facturar', String(P.termSF.length), "panelIr('Terminada sin facturar')"));
