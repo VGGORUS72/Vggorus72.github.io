@@ -4079,7 +4079,8 @@ function avisosTrabajo(){ if (window.__DEMO) return; try {
   const L=[];
   if (d>=10){ const desde=new Date(Y,M,d>=20?20:10); L.push({k:'banco_'+iso(desde), t:'🏦 Toca descargar los extractos del banco', x:'Descarga en Excel los movimientos de AS (Santander, Visa del Santander y El Corte Inglés), déjalos en C:\\MULTIEMPRESA\\AS\\AS Bancos y dímelo en el chat. Con ellos contabilizo cobros y pagos (a Pendientes de contabilizar para tu OK) y actualizo vencimientos, control de obra y panel.'}); }
   const vie=new Date(Y,M,d-((h.getDay()+2)%7)); /* el último viernes (hoy si es viernes) */
-  L.push({k:'fotos_'+iso(vie), t:'📷 Toca subir las fotos y tickets de la semana', x:'Sube a la Bandeja de entrada (Documentos › 📷 Bandeja de entrada) las fotos de los tickets y cualquier certificado o documento que no te haya llegado por correo.', ir:'bandeja'});
+  /* 01/01/2027 (Vicente): en el ordenador todo va a C:\\MULTIEMPRESA; la Bandeja queda para el móvil */
+  L.push({k:'fotos_'+iso(vie), t:'📷 Toca dejar los tickets y papeles de la semana', x:'Deja en <b>C:\\MULTIEMPRESA</b>, en la carpeta de su empresa (AS, GV o VG), los tickets de la semana y cualquier certificado o documento que no te haya llegado por correo. Yo los recojo por la tarde. Lo que hayas subido desde el móvil a la Bandeja también lo recojo, no hace falta repetirlo.'});
   const hechos=JSON.parse(localStorage.getItem('mz_avisos_hechos')||'{}');
   const P=L.filter(a=>!hechos[a.k]); if (!P.length) return;
   window._avHecho=k=>{ const H=JSON.parse(localStorage.getItem('mz_avisos_hechos')||'{}'); H[k]=Date.now(); localStorage.setItem('mz_avisos_hechos',JSON.stringify(H)); cerrar(); avisosTrabajo(); };
