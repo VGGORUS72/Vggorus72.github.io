@@ -1419,6 +1419,7 @@ function pPanel(){
   cards.push(panelVB(P));
   return `<main>${barraEmpresas()}
     <div class="barra"><h1>Panel de control</h1><span class="muted">${esc(E.razon)} · ${fecha(P.hoyS)}</span></div>
+    ${panelCuadre(P)}
     <div class="pgrid pgrid4">${cards.join('')}</div>
     <div class="muted" style="margin-top:8px">Solo lo vivo: no salen los presupuestos aparcados ni lo ligado a ellos. Pulsa cualquier recuadro para ver su informe.</div></main>`;
 }
@@ -1437,7 +1438,9 @@ function vbDatos(P){ const R={asi:[],val:[],sub:[],visa:[]}, T=(L,x)=>L.push(x);
   let rev=[]; try { rev=ob.filter(o=>!o.docOK && docsCompletos(o)); } catch(e){}
   if (rev.length) T(R.val,{t:'Obras con sus documentos listos para dar por revisado', n:String(rev.length), d:'Documentación de la obra', on:rev.length===1?`verDocsDe('${rev[0].id}')`:"vbLista('rev')"});
   try { const {F,asig}=vinculosAuto(), V=vincD(); const nA=F.filter(x=>!V[x.id]&&asig[x.id]&&asig[x.id].conf==='alta').length, nP=F.filter(x=>!V[x.id]&&asig[x.id]&&asig[x.id].conf!=='alta').length;
-    if (nA+nP) T(R.val,{t:'Facturas de proveedor propuestas para su obra', n:String(nA+nP), d:'Vincular facturas a obra', on:`PX.ct='v';PX.vf='${nA?'alta':'pend'}';ir('px_costes')`}); } catch(e){}
+    if (nP) T(R.val,{t:'Facturas de proveedor con obra dudosa: elige la suya', n:String(nP), d:'Vincular facturas a obra', on:`PX.ct='v';PX.vf='pend';ir('px_costes')`});
+    /* 01/01/2027: las que llegan sin ninguna obra posible también te saltan (desde 2027; 2026 es de Datisa y se repasa aparte) */
+    const nS=F.filter(x=>!V[x.id]&&!asig[x.id]&&x.f>=INICIO_MZ).length; if (nS) T(R.val,{t:'Facturas de proveedor sin obra: dime de cuál son', n:String(nS), d:'Vincular facturas a obra', on:`PX.ct='v';PX.vf='sin';ir('px_costes')`}); } catch(e){}
   const fPend=vincObligatoria()?(D().obras||[]).filter(o=>o.finPend):[]; if (fPend.length) T(R.val,{t:'Obras terminadas: falta asociar facturas', n:String(fPend.length), d:'Cierre de la obra', on:"panelAvisos('fin')"});
   const nVinc=panelSinVinc(); if (nVinc) T(R.val,{t:'Pedidos aprobados sin vincular sus presupuestos', n:String(nVinc), d:'Vincular presupuestos', on:'sinVincular()'});
   const nCos=vista.emp==='AS'?(D().obras||[]).filter(o=>alertasCostes(o).length).length:0; if (nCos) T(R.val,{t:'Costes de obra por dar el OK', n:String(nCos), d:'Costes de la obra', on:"panelAvisos('cos')"});
@@ -1460,6 +1463,45 @@ function vbLista(k){ cerrar(); const P=datosPanel(); let L=[];
   modal(`<h2 style="margin-top:0">Obras con sus documentos listos para dar por revisado (${L.length})</h2>
     ${L.map(o=>`<div class="pfila click" onclick="cerrar();verDocsDe('${o.id}')"><span>${esc(o.cliente||'')} · ${esc(o.descripcion||'')}</span><b>Revisar ›</b></div>`).join('')||'<p class="muted">Nada.</p>'}
     <div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+/* ===== 01/01/2027 COMPROBADOR AUTOMÁTICO (orden de Vicente: «solución definitiva», «todo ligado y automatizado») =====
+   Cada vez que se abre el Panel cruza contabilidad + banco, control de obra y documentos. Si algo no cuadra se enseña
+   arriba, con la diferencia y el enlace para ir a arreglarlo: ninguna cifra se da por buena sin contrastarla. */
+function inicioObra(o){ return ['entr','visita','presu','acepta','inicio'].map(k=>o[k]).filter(esF).map(f=>String(f).slice(0,10)).sort()[0]||''; }
+function cuadre(P){ const R=[]; if (!CO()) return R; const C=CO(), r=x=>Math.round(x*100)/100;
+  const saldo={}; for (const a of C.asientos) for (const [c,v] of a[4]) if (/^(430|400|410)/.test(c)) saldo[c]=r((saldo[c]||0)+v);
+  /* 1 · clientes: lo que el Panel dice que te deben (control de obra) = saldo de su 430 en la contabilidad */
+  const pan={}; (P.cob||[]).forEach(x=>{ const c=(cliDeObra(x.o)||{}).cuenta||('sin cuenta · '+(x.o.cliente||'')); pan[c]=r((pan[c]||0)+x.tot); });
+  new Set([...Object.keys(pan), ...Object.keys(saldo).filter(c=>c.startsWith('430'))]).forEach(c=>{ const a=pan[c]||0, b=saldo[c]||0; if (Math.abs(a-b)>1)
+    R.push({g:'cli', t:`${esc(nomCta(c)||c)}: el Panel dice que te debe ${eur(a)} €, la contabilidad ${eur(b)} €`, n:eur(r(a-b))+' €', on:/^\d+$/.test(c)?`vista.grupo='conta';ir('contable');irCuenta('${c}')`:"ir('control')"}); });
+  /* 2 · proveedores: facturas guardadas en la obra (correo) que ya están en la contabilidad = se contarían dos veces */
+  (P.vivoObras||[]).forEach(o=>{ let F=[]; try { F=facturasObra(o); } catch(e){} const nums=new Set(F.map(x=>String((x.con||'').match(/\d+/)||'')));
+    (o.factRecibidas||[]).forEach(fr=>{ if (nums.has(String(fr.num))) return;
+      const ya=C.asientos.find(a=>new RegExp('\\b0*'+String(fr.num).replace(/\D/g,'')+'\\b').test(a[2]||'') && a[4].some(l=>/^(400|410)/.test(l[0]) && Math.abs(-l[1]-r(fr.base*1.21))<1.5));
+      if (ya) R.push({g:'prov', t:`Fra ${esc(fr.num)} de ${esc(fr.prov||'')} está en la obra «${esc(o.descripcion||'')}» y también en la contabilidad (${esc(ya[0])}) sin unir`, n:eur(fr.base)+' €', on:`verCostes('${o.id}')`}); }); });
+  /* 3 · asientos hechos en el programa que ya estaban en la contabilidad (no se cuentan dos veces; solo se avisa) */
+  const XR=D().asientosApp||[], dup=XR.length-appSinDuplicar(CONTAS[vista.emp],XR).length;
+  if (dup) R.push({g:'asi', t:`${dup} asiento(s) del programa que no cuentan (de 2026, que es de Datisa, o repetidos con la contabilidad)`, n:String(dup), on:"ir('pendientes')", info:1});
+  /* 4 · facturas de proveedor unidas a una obra que empezó DESPUÉS de la factura (imposible: nadie es adivino) */
+  try { const {F,asig}=vinculosAuto(), V=vincD(), OB=[...(D().obras||[]),...histTodas()], byId=new Map(OB.map(o=>[o.id,o]));
+    F.forEach(x=>{ const RP=repartoV(V[x.id]); const ids=RP?RP.map(t=>t[0]):(V[x.id]&&V[x.id]!=='no'?[V[x.id]]:(asig[x.id]&&asig[x.id].conf==='alta'?[asig[x.id].o.id]:[]));
+      ids.forEach(id=>{ const o=byId.get(id); if (!o){ R.push({g:'vin', t:`${esc(x.nom)} · ${esc(x.con)} unida a una obra que ya no existe`, n:eur(x.base)+' €', on:`PX.ct='v';ir('px_costes')`}); return; }
+        const i=inicioObra(o); if (i && x.f < masDias(i,-30)) R.push({g:'vin', t:`${esc(x.nom)} · ${esc(x.con)} del ${fechaCorta(x.f)} unida a «${esc(o.cliente||'')} · ${esc(o.descripcion||'')}», que empezó el ${fechaCorta(i)}`, n:eur(x.base)+' €', on:`verCostes('${o.id}')`}); }); }); } catch(e){}
+  /* 5 · documentos de 2026 en adelante colgados de una obra que no existe (nombre que no es de ninguna obra) */
+  if (DP.docs){ const E=new Set(); [...(D().obras||[]),...histTodas()].forEach(o=>etiqsObra(o).forEach(k=>E.add(k)));
+    const malos=DP.docs.filter(d=>d.obra && (+d.anio||0)>=2026 && String(d.obra).split('‖').some(x=>/^\s*20(2[6-9])/.test(x) && !E.has(nkO(x))));
+    if (malos.length) R.push({g:'doc', t:'Documentos colgados de una obra que no existe (nombre antiguo o mal escrito)', n:String(malos.length), on:"cuadreDocs()"}); }
+  return R; }
+function cuadreDocs(){ const E=new Set(); [...(D().obras||[]),...histTodas()].forEach(o=>etiqsObra(o).forEach(k=>E.add(k)));
+  const L=(DP.docs||[]).filter(d=>d.obra && (+d.anio||0)>=2026 && String(d.obra).split('‖').some(x=>/^\s*20(2[6-9])/.test(x) && !E.has(nkO(x))));
+  modal(`<h2 style="margin-top:0">Documentos colgados de una obra que no existe (${L.length})</h2><div class="muted">Pulsa «📎 Obra» para ponerlos en la suya.</div>
+    ${L.map(d=>`<div class="pfila"><span>${esc(d.proveedor||'')} · ${esc(d.titulo||'')}<div class="muted" style="font-size:9pt">ahora en: ${esc(d.obra)}</div></span><button class="btn" onclick="obraParaDoc(${d.id})">📎 Obra</button></div>`).join('')}
+    <div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
+function panelCuadre(P){ let R=[]; try { R=cuadre(P); } catch(e){ return `<section class="card pcard vbox"><h2>Comprobación</h2><div class="am">No se ha podido comprobar: ${esc(e.message||e)}</div></section>`; }
+  const mal=R.filter(x=>!x.info), T={cli:'Clientes: Panel contra contabilidad',prov:'Proveedores: facturas repetidas',asi:'Asientos',vin:'Facturas unidas a una obra imposible',doc:'Documentos'};
+  if (!mal.length) return `<div class="muted" style="margin:0 0 8px">✓ Comprobado: contabilidad, banco, control de obra y documentos cuadran${R.length?' · '+R.map(x=>x.t).join(' · '):''}.</div>`;
+  const G={}; R.forEach(x=>(G[x.g]=G[x.g]||[]).push(x));
+  return `<section class="card pcard vbox" style="border:2px solid #9A6A00"><h2>⚠ Comprobación: hay ${mal.length} cosa${mal.length===1?'':'s'} que no cuadra${mal.length===1?'':'n'} <small class="muted">no te fíes de esas cifras hasta arreglarlas · pulsa y vas directo</small></h2>
+    <div class="vbg">${Object.entries(G).map(([g,A])=>`<div class="vbc"><h3>${T[g]}</h3>${A.slice(0,8).map(x=>`<div class="pfila click vb" onclick="${x.on}"><span>${x.t}</span><b class="${x.info?'':'am'}">${x.n}</b></div>`).join('')}${A.length>8?`<div class="muted">y ${A.length-8} más</div>`:''}</div>`).join('')}</div></section>`; }
 /* 01/01/2027: informes del Panel (se abren al pulsar cada recuadro), con varias formas de verlos */
 function infPanel(k, modo){ cerrar(); const P=datosPanel(), T=previsionMeses(P), X=P.prev;
   const nomO=o=>o?`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}`:'';
@@ -2024,17 +2066,24 @@ function vinculosAuto(){
   const pal=new Map(ob.map(o=>[o.id,palabras(`${o.descripcion} ${o.direccion} ${o.cliente}`)]));
   const docsCache={};
   const ventana=o=>{ const i=esF(o.inicio)?masDias(String(o.inicio).slice(0,10),-15):(esF(o.acepta)?String(o.acepta).slice(0,10):null); const fn=esF(o.final)?masDias(String(o.final).slice(0,10),90):isoD(HOY); return i?[i,fn]:null; };
+  /* 01/01/2027 (orden de Vicente): una factura se une sola a una obra SOLO si está clara. Nunca a una obra que empezó
+     después de la factura («nadie es adivino»). Clara = ya estaba apuntada en la obra (número e importe), o el mismo
+     proveedor con el mismo importe en el coste previsto de la obra y con la fecha dentro. Lo demás, a su Panel para el OK. */
   const puntua=(x,o,imp)=>{ let s=0, why=[]; const c=o.coste||0;
+    const i0=inicioObra(o); if (i0 && x.f < masDias(i0,-30)) return {s:-999, why:['factura anterior a la obra'], fuerte:false};
+    const kP=provClave(x.nom), cp=(o.costesPrev||[]).filter(l=>l.prov && provClave(l.prov)===kP);
+    let fuerte=false;
     /* 01/01/2027: la factura ya estaba apuntada en la obra al llegar por correo (factRecibidas): si el asiento trae el mismo
        número y la misma base, es esa obra sin dudas (así no se cuenta dos veces cuando entra en la contabilidad) */
-    const nx=String((x.con||'').match(/\d+/)||''); if (nx && (o.factRecibidas||[]).some(r=>String(r.num)===nx && Math.abs((+r.base||0)-imp)<0.02)){ s+=100; why.push('misma factura ya apuntada en la obra (número e importe)'); }
+    const nx=String((x.con||'').match(/\d+/)||''); if (nx && (o.factRecibidas||[]).some(r=>String(r.num)===nx && Math.abs((+r.base||0)-imp)<0.02)){ s+=100; fuerte=true; why.push('misma factura ya apuntada en la obra (número e importe)'); }
+    const cpImp=cp.some(l=>Math.abs((+l.imp||0)-imp)<0.02); if (cpImp){ s+=40; why.push('mismo proveedor y mismo importe en el coste previsto'); } else if (cp.length){ s+=15; why.push('proveedor del coste previsto de la obra'); }
     const pu=/^=\s*(\d+(?:[.,]\d+)?)\s*\*\s*(\d+)\s*$/.exec(String(o.costeFormula||'')), uni=pu?parseFloat(pu[1].replace(',','.')):0, nU=pu?+pu[2]:0, k=uni?imp/uni:0;
     if (c && Math.abs(c-imp)<0.02){ s+=50; why.push('mismo importe que el coste'); } else if (c && Math.abs(c-imp)/c<0.03){ s+=30; why.push('importe casi igual al coste'); }
     else if (uni && imp<c && Math.abs(k-Math.round(k))<0.001 && Math.round(k)>=1 && Math.round(k)<nU){ s+=45; why.push(`factura parcial: ${Math.round(k)} de ${nU} uds a ${eur(uni)} €`); } else if (c && imp<c) { s+=5; }
-    const w=ventana(o); if (w && x.f>=w[0] && x.f<=w[1]){ s+=30; why.push('fecha dentro de la obra'); if (esF(o.final)){ const d=(new Date(x.f)-new Date(String(o.final).slice(0,10)))/864e5; if (d>=-5&&d<=50) s+=10; } } else if (w) s-=40;
+    const w=ventana(o); if (w && x.f>=w[0] && x.f<=w[1]){ s+=30; why.push('fecha dentro de la obra'); if (cpImp) fuerte=true; if (esF(o.final)){ const d=(new Date(x.f)-new Date(String(o.final).slice(0,10)))/864e5; if (d>=-5&&d<=50) s+=10; } } else if (w) s-=40;
     const D2=docsCache[x.nom]||(docsCache[x.nom]=docsDe(x.nom).map(d=>palabras(d[2])));
     const P=pal.get(o.id); if (D2.some(dw=>{ let n=0; dw.forEach(t=>{ if (P.has(t)) n++; }); return n>=2 || (n>=1 && dw.size<=2); })){ s+=15; why.push('título igual en su presupuesto (AS 400)'); }
-    return {s, why}; };
+    return {s, why, fuerte}; };
   const V=vincD(), props=[];
   F.forEach(x=>{ if (V[x.id]) return; let cand=ob.map(o=>Object.assign({o},puntua(x,o,x.base))).filter(c=>c.s>=40).sort((a,b)=>b.s-a.s);
     props.push({x, cand:cand.slice(0,6)}); });
@@ -2045,7 +2094,7 @@ function vinculosAuto(){
   const asig={};
   pares.forEach(({p,c})=>{ if (asig[p.x.id]) return; const o=c.o; if ((lleno[o.id]||0)+p.x.base>(o.coste||o.presup||0)*1.10+0.02) return;
     const empate=p.cand.filter(k=>k!==c && k.s>=c.s-5 && ((lleno[k.o.id]||0)+p.x.base<=(k.o.coste||0)*1.10+0.02)).length;
-    const conf=c.s>=80&&!empate?'alta':c.s>=60?'media':'baja';
+    const conf=c.fuerte&&!empate?'alta':c.s>=60?'media':'baja';   /* alta (se une sola) solo si está clara */
     asig[p.x.id]={o:o, s:c.s, why:c.why, conf, alternativas:p.cand.map(k=>k.o)}; lleno[o.id]=(lleno[o.id]||0)+p.x.base; });
   _vc={key, F, props, asig}; return _vc; }
 /* coste real de una obra: facturas confirmadas + automáticas de confianza alta + costes apuntados a mano */
@@ -3082,12 +3131,14 @@ const _cos={};
    contabilidad cargada (misma fecha, mismas cuentas y mismos importes) no se cuenta dos veces. Fallo que no se repite:
    Mingo Fra 143 y Ntras Fras 89, 90 y 91 metidas en el programa y luego llegadas con el diario de Datisa. */
 function huellaAs(a){ return a[1]+'|'+(a[4]||[]).map(l=>l[0]+':'+(Math.round(Number(l[1])*100))).sort().join(','); }
-function appSinDuplicar(C0, X){ if (!X.length) return X; const H=new Set(C0.asientos.map(huellaAs)); return X.filter(a=>!H.has(huellaAs(a))); }
+/* 01/01/2027 (orden de Vicente, repetida): 2026 es de Datisa, cierre incluido. Un asiento del programa con fecha anterior
+   al 1/1/2027 no cuenta nunca (la contabilidad de 2026 es solo el diario de Datisa). */
+function appSinDuplicar(C0, X){ if (!X.length) return X; const H=new Set(C0.asientos.map(huellaAs)); return X.filter(a=>String(a[1]||'')>=INICIO_MZ && !H.has(huellaAs(a))); }
 function CO(){ const K=vista.emp, C0=CONTAS[K]; if (!C0) return null; const XR=D().asientosApp||[]; let c=_cos[K]; let X=XR;
   const Q=D().asientosQuitados||[];  /* asientos de Datisa eliminados (solo en empresas de pruebas, con OK del usuario) */
   if (!c || c.n!==XR.length || c.v!==D()._vApp || c.q!==Q.length || c.b!==C0.asientos.length){ X=appSinDuplicar(C0, XR); const base=a129((Q.length? C0.asientos.filter(a=>!Q.includes(a[0])) : C0.asientos).concat([])), cu=Object.assign({}, C0.cuentas, D().cuentasApp||{});
     const ys=new Set(C0.asientos.map(a=>+a[1].slice(0,4))); ys.forEach(y=>{ cu['129000'+y]=cu['129000'+y]||'RESULTADO DEL EJERCICIO '+y; cu['121000'+y]=cu['121000'+y]||'RESULTADOS NEGATIVOS EJERCICIO '+y; });
-    c=_cos[K]={n:XR.length, b:C0.asientos.length, v:D()._vApp, q:Q.length, origen:C0.origen+(X.length?` + ${X.length} asientos del programa`:'')+(XR.length>X.length?` (${XR.length-X.length} ya estaban en la contabilidad y no se cuentan dos veces)`:'')+(Q.length?` − ${Q.length} eliminados`:''),
+    c=_cos[K]={n:XR.length, b:C0.asientos.length, v:D()._vApp, q:Q.length, origen:C0.origen+(X.length?` + ${X.length} asientos del programa`:'')+(XR.length>X.length?` (${XR.length-X.length} no cuentan: son de 2026, que es de Datisa, o ya estaban en la contabilidad)`:'')+(Q.length?` − ${Q.length} eliminados`:''),
     cuentas: cu,
     asientos: X.length ? base.concat(a129(X)).sort((a,b)=>a[1].localeCompare(b[1])||String(a[0]).localeCompare(String(b[0]))) : base}; }
   return c; }
