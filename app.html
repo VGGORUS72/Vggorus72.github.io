@@ -3800,7 +3800,9 @@ function editarObra(id){
 }
 /* 31/12/2026 (Vicente: «automatizado y sincronizado»): al poner una factura nuestra en la obra se pone sola su fecha de
    vencimiento y su asiento de venta va a «Pendientes de contabilizar», copiando cómo se hicieron las de ese cliente */
-function cliDeObra(o){ const n=normT(o.cliente||''); return (D().clientes||[]).find(c=>normT(c.abreviatura||'')===n) || (D().clientes||[]).find(c=>n && normT(c.razon||'').startsWith(n)) || null; }
+/* 01/01/2027: el nombre del cliente se compara sin espacios sobrantes («Autocontrol » = «Autocontrol»). Fallo que lo causó:
+   el comprobador veía a Autocontrol «sin cuenta» y sus facturas no preparaban el asiento de venta. */
+function cliDeObra(o){ const n=normT(o.cliente||'').replace(/\s+/g,' ').trim(); const t=x=>normT(x||'').replace(/\s+/g,' ').trim(); return (D().clientes||[]).find(c=>t(c.abreviatura)===n) || (D().clientes||[]).find(c=>n && t(c.razon).startsWith(n)) || null; }
 function ultVentaCli(cta){ if (!CO()||!cta) return null; for (let i=CO().asientos.length-1;i>=0;i--){ const a=CO().asientos[i]; if (a[4].some(l=>l[0]===cta) && a[4].some(l=>l[0].startsWith('705'))) return a; } return null; }
 function diasPagoCli(o){ const c=cliDeObra(o); const d=parseInt(c&&c.diasPago,10); if (d>0) return d;
   const L=[]; (D().obras||[]).forEach(x=>{ if (x.cliente!==o.cliente) return; (x.facturas||[]).forEach(f=>{ if (esF(f.fecha)&&esF(f.vto)){ const k=Math.round((new Date(f.vto)-new Date(f.fecha))/864e5); if (k>0&&k<200) L.push(k); } }); });
