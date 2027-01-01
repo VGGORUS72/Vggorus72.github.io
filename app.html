@@ -1985,9 +1985,14 @@ function frasContabilizadas(Y){ const S=new Set(); if (!CO()) return S;
   return S; }
 function ventasSinContabilizar(Y){
   const hechas=frasContabilizadas(Y), R=[], maxC=Math.max(0,...hechas);
-  (D().obras||[]).forEach(o=>{ if (!o.fra) return; const n=parseInt(String(o.fra).replace(/\D/g,''),10); if (!n || n>999 || hechas.has(n) || n<=maxC) return;   /* solo las facturas posteriores a la última contabilizada */
-    const f=esF(o.final)?String(o.final).slice(0,10):(esF(o.vto)?masDias(String(o.vto).slice(0,10),-30):null); if (!f || f<`${Y}-01-01`) return;
-    const imp=Number(o.fact)||Number(o.presup)||0; if (imp>0) R.push({n, o, imp, iva:Math.round(imp*21)/100}); });
+  /* 01/01/2027: el año de una factura lo manda SU FECHA (no el final de la obra ni el vencimiento) y se cuenta el importe de esa
+     factura (no el de la obra); las facturas de diciembre que vencen en 2027 ya son del 4T y no se cuentan otra vez en el 1T */
+  (D().obras||[]).forEach(o=>{
+    const L=(o.facturas||[]).length ? o.facturas.map(f=>({num:f.num, f:esF(f.fecha)?String(f.fecha).slice(0,10):null, imp:Number(f.importe)||0}))
+      : (o.fra ? [{num:o.fra, f:esF(o.final)?String(o.final).slice(0,10):(esF(o.vto)?masDias(String(o.vto).slice(0,10),-30):null), imp:Number(o.fact)||Number(o.presup)||0}] : []);
+    L.forEach(x=>{ const n=parseInt(String(x.num||'').replace(/\D/g,''),10); if (!n || n>999 || hechas.has(n) || (hechas.size && n<=maxC)) return;   /* solo las posteriores a la última contabilizada de ese año */
+      if (!x.f || x.f<`${Y}-01-01` || x.f>`${Y}-12-31`) return;
+      if (x.imp>0) R.push({n, o, imp:x.imp, iva:Math.round(x.imp*21)/100}); }); });
   return R; }
 function costesSinFactura(Y,t){ /* obras terminadas en el trimestre sin factura de proveedor vinculada: su IVA soportado llegará */
   const ini=`${Y}-${String((t-1)*3+1).padStart(2,'0')}-01`, fin=`${Y}-${String(t*3).padStart(2,'0')}-31`;
@@ -3603,7 +3608,8 @@ function diasPagoCli(o){ const c=cliDeObra(o); const d=parseInt(c&&c.diasPago,10
   if (!L.length) return null; L.sort((a,b)=>a-b); return L[Math.floor(L.length/2)]; }
 function sumarDias(f,d){ const x=new Date(String(f).slice(0,10)+'T12:00:00'); x.setDate(x.getDate()+d); return isoD(x); }
 function asientoVentaPend(o,f){ const c=cliDeObra(o); const cta=c&&c.cuenta; const id='auto-venta-'+f.num; if (!cta||!f.importe||pends().some(x=>x.id===id)) return false;
-  if (CO()&&CO().asientos.some(a=>/Fra\s*0*/.test(a[2])&&String(a[2]).replace(/\D+/g,' ').trim().split(' ').includes(String(f.num).replace(/^26/,''))&&a[4].some(l=>l[0]===cta))) return false;   /* ya contabilizada */
+  const anioF=String(f.fecha||isoD(new Date())).slice(0,4);   /* 01/01/2027: los números de factura se repiten cada año */
+  if (CO()&&CO().asientos.some(a=>String(a[1]).slice(0,4)===anioF&&/Fra\s*0*/.test(a[2])&&String(a[2]).replace(/\D+/g,' ').trim().split(' ').includes(String(f.num).replace(/^26/,''))&&a[4].some(l=>l[0]===cta))) return false;   /* ya contabilizada */
   const prev=ultVentaCli(cta), c705=(prev&&prev[4].find(l=>l[0].startsWith('705'))||['7050000000'])[0], c477=(prev&&prev[4].find(l=>l[0].startsWith('477'))||['4770000016'])[0];
   const base=r2e(f.importe), iva=r2e(base*0.21);
   pends().push({id, fecha:f.fecha||isoD(new Date()), concepto:`Ntra Fra ${f.num}`, tipo:'Venta', origen:`Control de obra · ${o.cliente||''} · ${o.descripcion||''}`, lineas:[[cta, r2e(base+iva)],[c705,-base],[c477,-iva]]});
