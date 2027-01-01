@@ -1890,6 +1890,9 @@ function vinculosAuto(){
   const docsCache={};
   const ventana=o=>{ const i=esF(o.inicio)?masDias(String(o.inicio).slice(0,10),-15):(esF(o.acepta)?String(o.acepta).slice(0,10):null); const fn=esF(o.final)?masDias(String(o.final).slice(0,10),90):isoD(HOY); return i?[i,fn]:null; };
   const puntua=(x,o,imp)=>{ let s=0, why=[]; const c=o.coste||0;
+    /* 01/01/2027: la factura ya estaba apuntada en la obra al llegar por correo (factRecibidas): si el asiento trae el mismo
+       número y la misma base, es esa obra sin dudas (así no se cuenta dos veces cuando entra en la contabilidad) */
+    const nx=String((x.con||'').match(/\d+/)||''); if (nx && (o.factRecibidas||[]).some(r=>String(r.num)===nx && Math.abs((+r.base||0)-imp)<0.02)){ s+=100; why.push('misma factura ya apuntada en la obra (número e importe)'); }
     const pu=/^=\s*(\d+(?:[.,]\d+)?)\s*\*\s*(\d+)\s*$/.exec(String(o.costeFormula||'')), uni=pu?parseFloat(pu[1].replace(',','.')):0, nU=pu?+pu[2]:0, k=uni?imp/uni:0;
     if (c && Math.abs(c-imp)<0.02){ s+=50; why.push('mismo importe que el coste'); } else if (c && Math.abs(c-imp)/c<0.03){ s+=30; why.push('importe casi igual al coste'); }
     else if (uni && imp<c && Math.abs(k-Math.round(k))<0.001 && Math.round(k)>=1 && Math.round(k)<nU){ s+=45; why.push(`factura parcial: ${Math.round(k)} de ${nU} uds a ${eur(uni)} €`); } else if (c && imp<c) { s+=5; }
