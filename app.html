@@ -161,6 +161,9 @@ nav .m.sub{padding:8px 12px 8px 26px;font-size:13px}
 .pfila{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #EEF2F2;font-size:14px}
 .pfila:last-child{border-bottom:0}.pfila b{white-space:nowrap}.pfila.click{cursor:pointer}.pfila.click:hover{background:var(--lt)}
 .pfila .neg{color:#C0392B}.pfila .pos{color:#1E7B34}.pfila .am{color:#8A5A00}
+.pgrid4{grid-template-columns:repeat(4,minmax(0,1fr))}.pav{columns:2;column-gap:24px}.pav .pfila{break-inside:avoid}.modal .card:has(.pinf){max-width:min(1100px,96vw);width:96vw}
+@media (max-width:1100px){.pgrid4{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:820px){.pgrid4{grid-template-columns:1fr}.pav{columns:1}}
+.pcard td.neg{color:#C0392B}.pcard td.pos{color:#1E7B34}.pcard tr.click{cursor:pointer}.pcard tr.click:hover td{background:#EEF7F6}
 .pk.click,.pfila.click{cursor:pointer}
 @media (max-width:1100px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:820px){.pkpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pgrid{grid-template-columns:1fr}.pk .v{font-size:17px}}
@@ -1298,6 +1301,53 @@ function previsionAprobado(vivas, vivoObras, cob, porFact){
   const tFR=r2e(sumA(pagos.filter(p=>/sin contabilizar/.test(p.tipo)),x=>x.imp));
   return {tFR, pagos, tPagos, tRecibidas, porFacturar, ivaRep, ivaSop:r2e(ivaSop), cobros, ivaTrim:r2e(ivaTrim), trims, hayConta:!!CO()};
 }
+/* 01/01/2027 (Vicente): previsión de tesorería por MESES (3 meses de cobros y pagos) y cada impuesto en su fila y en su mes
+   de pago; el IVA de un trimestre NUNCA se mezcla con el de otro (se alarga al 4.º mes si hace falta para ver el siguiente).
+   Lo aprobado sin fecha final va aparte: «Obras pendientes de ejecutar y cobrar» y «… y pagar». Sin duplicar: lo ya facturado
+   sale de «pendiente de cobrar» (pasa a cobros por su vencimiento) y lo que ya tiene factura de proveedor, recibida o
+   contabilizada, sale de «pendiente de pagar» (pasa a pagos). */
+function previsionMeses(P){
+  const X=P.prev, hoyS=isoD(HOY), y0=HOY.getFullYear(), m0=HOY.getMonth();
+  const M=[0,1,2,3].map(k=>{ const d=new Date(y0,m0+k,1); return {y:d.getFullYear(), m:d.getMonth()+1, ini:isoD(new Date(d.getFullYear(),d.getMonth(),1,12)), fin:isoD(new Date(d.getFullYear(),d.getMonth()+1,0,12)),
+    nom:['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'][d.getMonth()]}; });
+  const mesDe=f=>{ if (!f||f<=M[0].fin) return 0; for (let k=1;k<4;k++) if (f<=M[k].fin) return k; return -1; };   /* lo vencido o sin fecha de pago, al mes actual */
+  const fila=()=>[0,0,0,0], add=(F,k,v)=>{ if (k>=0&&k<3) F[k]=r2e(F[k]+v); };
+  const det={cobF:[],cobO:[],pagF:[],pagO:[]}, despues={cob:0,pag:0};
+  /* cobros */
+  const cobF=fila(); P.cob.forEach(x=>{ const k=mesDe(x.vto); if (k<0||k>2){ despues.cob+=x.tot; return; } add(cobF,k,x.tot); det.cobF.push({k,t:`Fra ${x.num} · ${x.o.cliente||''} · ${x.o.descripcion||''}`,v:x.tot,f:x.vto}); });
+  const cobO=fila(), pendCob=[]; let ivaRep1T={}; 
+  P.vivoObras.forEach(o=>{ const pf=P.porFact(o); if (pf<=0.004) return; const tot=r2e(pf*(1+IVA_PREV));
+    if (!esF(o.final)){ pendCob.push({o,base:pf,tot}); return; }
+    const fF=String(o.final).slice(0,10), dp=(typeof diasPagoCli==='function'&&diasPagoCli(o))||30, fC=sumarDias(fF<hoyS?hoyS:fF,dp);
+    const q=`${Math.floor((+(fF<hoyS?hoyS:fF).slice(5,7)-1)/3)+1}T ${(fF<hoyS?hoyS:fF).slice(0,4)}`; ivaRep1T[q]=r2e((ivaRep1T[q]||0)+pf*IVA_PREV);   /* se factura al terminar: su IVA va al trimestre de la factura */
+    const k=mesDe(fC); if (k<0||k>2){ despues.cob+=tot; return; } add(cobO,k,tot); det.cobO.push({k,t:`${o.cliente||''} · ${o.descripcion||''} (terminada ${fechaCorta(fF)})`,v:tot,f:fC}); });
+  /* pagos */
+  const pagF=fila(), pagO=fila(), pendPag=[]; let ivaSop1T={};
+  X.pagos.forEach(p=>{ if (p.tipo==='factura del proveedor por llegar'){
+      if (!p.f){ pendPag.push(p); return; }
+      const q=`${Math.floor((+(p.f<hoyS?hoyS:p.f).slice(5,7)-1)/3)+1}T ${(p.f<hoyS?hoyS:p.f).slice(0,4)}`; ivaSop1T[q]=r2e((ivaSop1T[q]||0)+(p.imp-(p.base||p.imp/1.21)));
+      const k=mesDe(p.f); if (k<0||k>2){ despues.pag+=p.imp; return; } add(pagO,k,p.imp); det.pagO.push({k,t:`${p.o?`${p.o.cliente||''} · ${p.o.descripcion||''}`:p.prov} (final ${fechaCorta(p.f)})`,v:p.imp,f:p.f}); return; }
+    add(pagF,0,p.imp); det.pagF.push({k:0,t:`${p.prov||''}${p.o?` · ${p.o.descripcion||''}`:''} · ${p.tipo}`,v:p.imp,f:p.f}); });
+  /* impuestos: cada modelo y periodo en su fila y en el mes de su último día */
+  let I=[]; try { I=impPagables(); } catch(e){ I=[]; }
+  const qAct=`${Math.floor(m0/3)+1}T ${y0}`, imps=[], luego=[];
+  I.forEach(x=>{ if (x.m==='303' && x.per===qAct) return;   /* el del trimestre en curso se calcula abajo con lo previsto */
+    if (!(x.imp>0.004)) return;   /* 01/01/2027: solo lo que hay que pagar; un 303 a compensar no mueve el banco */
+    const k=x.lim<hoyS?0:mesDe(x.lim); const F=[0,0,0,0]; if (k<0){ luego.push(x); return; } F[k]=r2e(x.imp);
+    imps.push({t:`${x.m} ${x.per}${x.est?' (estimado)':''}`, F, det:x.det, nota:x.nota}); });
+  /* 303 del trimestre en curso: contabilizado + facturas emitidas sin contabilizar + IVA de lo que se facturará al terminar
+     en el trimestre − IVA de las facturas de proveedor que llegarán en el trimestre. Nada de otro trimestre. */
+  let R3=[]; try { R3=m303(y0); } catch(e){}
+  const tq=Math.floor(m0/3)+1, r=R3[tq-1]||{}, V=(typeof ventasSinContabilizar==='function'?ventasSinContabilizar(y0):[]).filter(v=>{ const f=(v.o.facturas||[]).find(z=>String(z.num)===String(v.n)); return !f||!esF(f.fecha)||Math.floor((+String(f.fecha).slice(5,7)-1)/3)+1===tq; });
+  const dev=r2e((r.dev||0)+sumA(V,v=>v.iva)+(ivaRep1T[qAct]||0)), ded=r2e((r.ded||0)+(ivaSop1T[qAct]||0)), i3=r2e(dev-ded);
+  const lim3=Q_LIM('303',y0,tq), k3=mesDe(lim3), F3=[0,0,0,0]; if (i3>0.004){ if (k3>=0) F3[k3]=i3; else luego.push({m:'303',per:qAct,imp:i3,lim:lim3}); }
+  if (k3>=0 && i3>0.004) imps.push({t:`303 ${qAct} (previsto)`, F:F3, det:[`IVA repercutido contabilizado del trimestre: ${eur(r.dev||0)} €`, V.length?`+ facturas emitidas aún sin contabilizar: ${eur(sumA(V,v=>v.iva))} €`:'', `+ IVA de lo que se facturará al terminar obras este trimestre: ${eur(ivaRep1T[qAct]||0)} €`, `− IVA soportado contabilizado del trimestre: ${eur(r.ded||0)} €`, `− IVA de facturas de proveedor que llegarán este trimestre: ${eur(ivaSop1T[qAct]||0)} €`].filter(Boolean)});
+  const ivaPend=r2e(sumA(pendCob,x=>x.base)*IVA_PREV-sumA(pendPag,p=>p.imp-(p.base||p.imp/1.21)));
+  /* saldo mes a mes */
+  const saldo=[], tImp=[0,1,2,3].map(k=>r2e(sumA(imps,x=>x.F[k]))); let s0=P.banco!=null&&!P.sinTeso?P.banco:null, s=s0;
+  for (let k=0;k<4;k++){ if (s==null){ saldo.push(null); continue; } s=r2e(s+(k<3?cobF[k]+cobO[k]-pagF[k]-pagO[k]:0)-tImp[k]); saldo.push(s); }
+  return {M, cobF, cobO, pagF, pagO, imps, tImp, saldo, s0, pendCob, pendPag, ivaPend, despues, luego, det};
+}
 function pPanel(){
   const P=datosPanel(), V=panelVer(), ver=k=>V[k]!==false, E=S.empresas[vista.emp];
   const tCob=sumA(P.cob,x=>x.tot), venc=P.cob.filter(x=>x.ven), tVen=sumA(venc,x=>x.tot);
@@ -1308,81 +1358,121 @@ function pPanel(){
   const fila=(t,v,on,cls='')=>`<div class="pfila${on?' click':''}" ${on?`onclick="${on}"`:''}><span>${t}</span><b class="${cls}">${v}</b></div>`;
   const K=(t,v,s,on,c='')=>`<div class="card kpi pk ${c}${on?' click':''}" ${on?`onclick="${on}"`:''}><div class="t">${t}</div><div class="v">${v}</div><div class="muted">${s}</div></div>`;
   const nomO=o=>`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}`;
-  const blq=[];
-  if (ver('resumen')) blq.push(`<div class="kpis pkpis">
-    ${K('Cobros pendientes (con IVA)', eur(tCob)+' €', `${P.cob.length} factura(s)${venc.length?` · <b style="color:#C00000">${venc.length} vencida(s): ${eur(tVen)} €</b>`:''}`, "panelIr('Pendiente de cobro')")}
-    ${CO()?K('Pagos pendientes', eur(tPag)+' €', `Proveedores y acreedores · contabilidad hasta ${fecha(P.ultAs)}`, "ir('px_cobrospagos')", 'ro'):''}
-    ${K('Obras por facturar', `${P.termSF.length+cursoPF.length} · ${eur(tTerm+tCurso)} €`, `${P.termSF.length} terminada(s) sin factura · ${cursoPF.length} en marcha con algo por facturar (sin IVA)`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
-    ${K('Presupuestos sin respuesta', `${P.enviados.length} · ${eur(tEnv)} €`, 'Enviados y vivos (sin los aparcados)', "ir('presupuestos')")}
-  </div>`);
-  const cards=[];
-  if (ver('teso')) cards.push(`<section class="card pcard"><h2>Tesorería</h2>${P.sinTeso?`<div class="muted">En ${esc(E.razon)} no se lleva banco: cobros y pagos contra la 102 del titular.</div>`:''}
-    ${P.banco!=null&&!P.sinTeso?fila(`Bancos (572) <span class="muted">último apunte ${fecha(P.ultBanco)}</span>`, eur(P.banco)+' €', "ir('contable')"):''}
-    ${fila('+ Cobros pendientes (con IVA)', eur(tCob)+' €', "panelIr('Pendiente de cobro')", 'pos')}
-    ${CO()?fila('− Pagos pendientes', eur(tPag)+' €', "ir('px_cobrospagos')", 'neg'):''}
-    ${CO()?fila('− Impuestos a pagar', eur(tImp)+' €', "ir('fiscal')", 'neg'):''}
-    ${P.banco!=null&&!P.sinTeso?fila('<b>Saldo previsto</b>', eur(P.banco+tCob-tPag-tImp)+' €', "ir('px_prevision')"):''}
-    ${P.imps.slice(0,3).map(x=>`<div class="muted">· ${esc(x.m)} ${esc(x.per)}${x.est?' (estimado)':''}: ${eur(x.imp)} € hasta el ${fecha(x.lim)}</div>`).join('')}
-    ${CO()?`<div class="muted" style="margin-top:6px">Bancos, pagos e impuestos salen de la contabilidad (Datisa manda); los cobros, del control de obra.</div>`:''}</section>`);
-  if (ver('obras')) cards.push(`<section class="card pcard"><h2>Obras <small class="muted">solo lo vivo</small></h2>
-    ${fila('Terminadas sin facturar', `${P.termSF.length} · ${eur(tTerm)} €`, "panelIr('Terminada sin facturar')", P.termSF.length?'am':'')}
-    ${fila('En marcha', `${P.curso.length} obras · ${eur(tCurso)} € por facturar`, "document.getElementById('pmarcha')&&document.getElementById('pmarcha').scrollIntoView({behavior:'smooth'})")}
-    ${fila('Pendientes de cobro', `${P.cob.length} · ${eur(tCob)} €`, "panelIr('Pendiente de cobro')")}
-    ${P.termSF.slice(0,6).map(o=>fila(nomO(o), eur(P.porFact(o))+' €', `editarObra('${o.id}')`)).join('')}</section>`);
-  if (ver('pres')) cards.push(`<section class="card pcard"><h2>Presupuestos <small class="muted">enviados sin respuesta</small></h2>
-    ${P.enviados.length?P.enviados.slice().sort((a,b)=>String(b.presu).localeCompare(String(a.presu))).slice(0,8).map(o=>fila(`${fechaCorta(o.presu)} · ${o.nPresup?esc(o.nPresup)+' · ':''}${nomO(o)}`, o.presup?eur(o.presup)+' €':'sin importe', `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay presupuestos vivos esperando respuesta.</div>'}
-    ${P.enviados.length>8?`<div class="muted">y ${P.enviados.length-8} más</div>`:''}</section>`);
-  if (ver('costes') && P.vivoObras.length) cards.push(`<section class="card pcard"><h2>Costes <small class="muted">obras vivas</small></h2>
-    ${fila('Importe aprobado de lo vivo', eur(impViv)+' €', "ir('px_rentab')")}
-    ${fila('Coste previsto', eur(cosViv)+' €', "ir('px_costes')", 'neg')}
-    ${fila('Beneficio previsto', eur(impViv-cosViv)+' €', "ir('px_rentab')", impViv-cosViv<0?'neg':'pos')}
-    ${fila('% margen previsto (sobre coste)', cosViv?Math.round((impViv-cosViv)/cosViv*100)+' %':'—', "ir('px_rentab')")}
-    <div class="muted">Todo lo aprobado que aún no está cobrado, también lo que no ha empezado.</div></section>`);
-  if (ver('prev') && P.prev) { const X=P.prev, sinF=X.pagos.filter(p=>!p.f), conF=X.pagos.filter(p=>p.f).sort((a,b)=>a.f.localeCompare(b.f));
-    cards.push(`<section class="card pcard"><h2>Previsión de lo aprobado <small class="muted">sale de las obras, no de la contabilidad</small></h2>
-    ${fila('+ Cobros previstos (con IVA)', eur(X.cobros)+' €', "panelIr('Pendiente de cobro')", 'pos')}
-    <div class="muted">Por facturar ${eur(X.porFacturar)} € + IVA ${eur(X.ivaRep)} € · facturado sin cobrar ${eur(X.cobros-X.porFacturar-X.ivaRep)} €</div>
-    ${fila('− Pagos previstos a proveedores (con IVA)', eur(X.tPagos)+' €', "panelPrev()", 'neg')}
-    <div class="muted">Facturas de proveedor sin pagar en la contabilidad ${eur(X.tRecibidas)} € (sin Visa ni leasing) + recibidas aún sin contabilizar ${eur(X.tFR)} € + por llegar de obras sin terminar ${eur(r2e(X.tPagos-X.tRecibidas-X.tFR))} € · IVA al 21 %, fecha = final de la obra</div>
-    ${fila('IVA repercutido previsto (lo que falta facturar)', eur(X.ivaRep)+' €')}
-    ${fila('IVA soportado previsto (facturas por recibir)', eur(X.ivaSop)+' €')}
-    ${X.hayConta?fila(`IVA del 303 ${X.trims.join(', ')||''} (el mismo de Tesorería)`, eur(X.ivaTrim)+' €'):''}
-    ${(()=>{ const t=r2e(X.ivaTrim+X.ivaRep-X.ivaSop); return fila('<b>IVA a pagar previsto</b>', eur(t)+' €', "ir('fiscal')", t>0?'neg':'pos'); })()}
-    ${fila('<b>Saldo previsto de lo aprobado</b>', eur(r2e(X.cobros-X.tPagos))+' €', '', X.cobros-X.tPagos<0?'neg':'pos')}
-    <div class="muted" style="margin-top:6px">Lo que ya tiene factura lo marca la contabilidad (pagada o no). Si una factura de proveedor no está unida a su obra, su coste sigue saliendo como «por llegar»: únela en «Facturas de proveedor → obra».</div>
-    ${conF.filter(p=>p.o).slice(0,5).map(p=>`<div class="muted">· ${fecha(p.f)} · ${nomO(p.o)}: ${eur(p.imp)} €</div>`).join('')}</section>`); }
-  if (ver('ind')) cards.push(`<section class="card pcard"><h2>Indicadores ${P.y} <small class="muted">obras aprobadas</small></h2>
-    ${fila('Obras del año', String(P.delAnio.length), "panelIr('todas')")}
-    ${fila('Facturado (sin IVA)', eur(P.factAnio)+' €', "ir('emitidas')")}
-    ${fila('Importe aprobado', eur(P.presAnio)+' €', "ir('px_rentab')")}
-    ${fila('Beneficio (importe − coste)', eur(P.presAnio-P.cosAnio)+' €', "ir('px_rentab')", P.presAnio-P.cosAnio<0?'neg':'pos')}
-    ${fila('% margen (sobre coste)', P.cosAnio?Math.round((P.presAnio-P.cosAnio)/P.cosAnio*100)+' %':'—', "ir('px_rentab')")}
-    <div class="muted">Solo obras aprobadas de ${P.y}. El control de obra suma además lo que aún no está aceptado.</div></section>`);
-  /* 31/12/2026 (Vicente): en marcha = toda obra aprobada SIN fecha final, esté facturada o no (el estado lo marca la facturación) */
-  if (ver('cal')) { const L=P.curso.slice().sort((a,b)=>String(esF(a.inicio)?a.inicio:'9').localeCompare(String(esF(b.inicio)?b.inicio:'9')));
-    cards.push(`<section class="card pcard" id="pmarcha"><h2>Obras en marcha <small class="muted">aprobadas sin fecha final</small></h2>
-    ${L.length?L.slice(0,15).map(o=>fila(nomO(o), esF(o.inicio)?`${fechaCorta(o.inicio)} → sin final`:'<span style="color:#C00000">sin inicio</span>', `editarObra('${o.id}')`)).join(''):'<div class="muted">No hay obras en marcha.</div>'}
-    <div class="muted">Obras aprobadas sin fecha final. Pulsa una para poner su inicio o su final.</div></section>`); }
-  if (ver('avisos')) { const av=[]; const nPend=(D().pendientes||[]).length, nAv=P.vivas.filter(tieneAviso).length;
-    if (venc.length) av.push(fila(`<b style="color:#C00000">Facturas vencidas sin cobrar</b>`, `${venc.length} · ${eur(tVen)} €`, "panelIr('Pendiente de cobro · vencida')", 'neg'));
-    if (P.termSF.length) av.push(fila('Obras terminadas sin facturar', String(P.termSF.length), "panelIr('Terminada sin facturar')"));
+  /* 01/01/2027 (Vicente): Panel de control en UNA pantalla; cada cifra sale una sola vez; cada recuadro enseña lo importante
+     desglosado en pocas líneas y al pulsarlo se abre su informe, que se puede ver de varias formas (por cliente o proveedor,
+     por mes o por trimestre). Todo sale del control de obra y de la contabilidad: lo que se toca en un sitio cambia aquí. */
+  const T=previsionMeses(P), X=P.prev, cards=[];
+  const top=(L,key,val,n=3)=>{ const G={}; L.forEach(x=>{ const kk=key(x)||'—'; G[kk]=r2e((G[kk]||0)+val(x)); }); return Object.entries(G).sort((a,b)=>b[1]-a[1]).slice(0,n); };
+  const caja=(id,tit,cuerpo,on)=>`<section class="card pcard click" onclick="${on}"><h2>${tit} <small class="muted">ver informe ›</small></h2>${cuerpo}</section>`;
+  /* Tesorería */
+  const c3=sumA(T.cobF,x=>x)+sumA(T.cobO,x=>x), p3=sumA(T.pagF,x=>x)+sumA(T.pagO,x=>x), sFin=T.saldo[T.saldo.length-1];
+  cards.push(caja('teso','Tesorería <small class="muted">e impuestos</small>', P.sinTeso?`<div class="muted">En ${esc(E.razon)} no se lleva banco.</div>`:`
+    ${T.s0!=null?fila(`Bancos hoy <span class="muted">(${fecha(P.ultBanco)})</span>`, eur(T.s0)+' €'):''}
+    ${fila(`+ Cobros hasta ${T.M[2].nom.toLowerCase()}`, eur(c3)+' €','','pos')}
+    ${fila(`− Pagos hasta ${T.M[2].nom.toLowerCase()}`, eur(p3)+' €','','neg')}
+    ${T.imps.map(x=>{ const v=sumA(x.F,z=>z), k=x.F.findIndex(z=>z); return v?fila(`− ${esc(x.t.replace(/ \((estimado|previsto)\)/,''))} <span class="muted">· ${T.M[k]?T.M[k].nom.toLowerCase():''}</span>`, eur(v)+' €','',v>0?'neg':'pos'):''; }).join('')}
+    ${sFin!=null?fila(`<b>Saldo previsto fin de ${T.M[3].nom.toLowerCase()}</b>`, eur(sFin)+' €','',sFin<0?'neg':'pos'):''}
+    ${T.luego.map(x=>`<div class="muted">· Más adelante: ${esc(x.m)} ${esc(x.per)} · ${eur(x.imp)} € (${fecha(x.lim)})</div>`).join('')}`, "infPanel('teso')"));
+  /* Cobros: quién me debe */
+  const tCobV=sumA(venc,x=>x.tot);
+  cards.push(caja('cob','Cobros <small class="muted">quién me debe</small>', `
+    ${fila('<b>Pendiente de cobro</b>', eur(tCob)+' €','','pos')}
+    ${venc.length?fila('<span style="color:#C00000">de ello, vencido</span>', eur(tCobV)+' €','','neg'):''}
+    ${top(P.cob,x=>x.o.cliente,x=>x.tot).map(([c,v])=>fila(esc(c), eur(v)+' €')).join('')}`, "infPanel('cob')"));
+  /* Pagos: a quién debo */
+  const recib=X.pagos.filter(p=>p.tipo!=='factura del proveedor por llegar'), llegar=X.pagos.filter(p=>p.tipo==='factura del proveedor por llegar');
+  cards.push(caja('pag','Pagos <small class="muted">a quién debo</small>', `
+    ${fila('<b>Facturas de proveedor sin pagar</b>', eur(sumA(recib,p=>p.imp))+' €','','neg')}
+    ${top(recib,p=>p.prov,p=>p.imp).map(([c,v])=>fila(esc(c), eur(v)+' €')).join('')}
+    ${fila('Por llegar de obras aprobadas <span class="muted">(con IVA)</span>', eur(sumA(llegar,p=>p.imp))+' €','','neg')}`, "infPanel('pag')"));
+  /* Obras */
+  const sinIni=P.curso.filter(o=>!esF(o.inicio)).length, facPend=P.vivoObras.filter(o=>esF(o.final)&&P.porFact(o)<=0.004).length;
+  cards.push(caja('obras','Obras <small class="muted">aprobadas</small>', `
+    ${fila('En marcha', `${P.curso.length}${sinIni?` <span class="muted">(${sinIni} sin inicio)</span>`:''}`)}
+    ${fila('Terminadas sin facturar', String(P.termSF.length),'',P.termSF.length?'am':'')}
+    ${fila('Terminadas y facturadas, sin cobrar', String(facPend))}
+    <div class="muted">Los importes, en «Pendiente de facturar» y «Cobros».</div>`, "infPanel('obras')"));
+  /* Pendiente de facturar */
+  cards.push(caja('fact','Pendiente de facturar <small class="muted">sin IVA</small>', `
+    ${fila('Terminadas sin facturar', eur(tTerm)+' €','',tTerm?'am':'')}
+    ${fila('En marcha (lo aún no facturado)', eur(tCurso)+' €')}
+    ${fila('<b>Total pendiente de facturar</b>', eur(tTerm+tCurso)+' €','','pos')}
+    ${top(P.vivoObras.filter(o=>P.porFact(o)>0.004),o=>`${o.cliente||''} · ${o.descripcion||''}`,o=>P.porFact(o),2).map(([c,v])=>`<div class="muted">· ${esc(c)}: ${eur(v)} €</div>`).join('')}`, "infPanel('fact')"));
+  /* Presupuestos */
+  const envR=P.enviados.slice().sort((a,b)=>String(b.presu).localeCompare(String(a.presu)));
+  cards.push(caja('pres','Presupuestos <small class="muted">sin respuesta</small>', `
+    ${fila('<b>Enviados y vivos</b>', `${P.enviados.length} · ${eur(tEnv)} €`)}
+    ${envR.slice(0,3).map(o=>fila(`${fechaCorta(o.presu)} · ${nomO(o)}`, o.presup?eur(o.presup)+' €':'—')).join('')}`, "infPanel('pres')"));
+  /* Rentabilidad */
+  cards.push(caja('rent','Rentabilidad', `
+    ${fila('Aprobado vivo', eur(impViv)+' €')}
+    ${fila('Beneficio previsto', `${eur(impViv-cosViv)} € · ${cosViv?Math.round((impViv-cosViv)/cosViv*100)+' %':'—'}`,'',impViv-cosViv<0?'neg':'pos')}
+    ${fila(`Facturado ${P.y}`, eur(P.factAnio)+' €')}
+    ${fila(`Margen obras ${P.y}`, P.cosAnio?Math.round((P.presAnio-P.cosAnio)/P.cosAnio*100)+' %':'—')}
+    <div class="muted">Margen sobre coste.</div>`, "infPanel('rent')"));
+  { const av=[]; const nPend=(D().pendientes||[]).length, nAv=P.vivas.filter(tieneAviso).length;
+    /* lo vencido y lo terminado sin facturar ya salen en Cobros y en Obras: aquí no se repiten */
     /* 28/12/2026: lo que antes solo salía dentro del control de obra */
     const listas=P.termSF.filter(o=>o.finFact==='si'); if (listas.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Se pueden facturar</span>`, String(listas.length), "panelAvisos('fact')", 'neg'));
     const fPend=vincObligatoria()?(D().obras||[]).filter(o=>o.finPend):[]; if (fPend.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Obras terminadas: falta asociar facturas</span>`, String(fPend.length), "panelAvisos('fin')", 'neg'));
     certAvisos(fila).forEach(x=>av.push(x));
     const nVinc=panelSinVinc(); if (nVinc) av.push(fila(`<span style="color:#C00000;font-weight:bold">Pedidos aprobados sin vincular sus presupuestos</span>`, String(nVinc), "sinVincular()", 'neg'));
     const nCos=vista.emp==='AS'?(D().obras||[]).filter(o=>alertasCostes(o).length).length:0; if (nCos) av.push(fila(`<span style="color:#C00000;font-weight:bold">Costes de obra pendientes de tu OK</span>`, String(nCos), "panelAvisos('cos')", 'neg'));
-    P.termSF.filter(o=>o.finNota).slice(0,5).forEach(o=>av.push(`<div class="muted">· ${nomO(o)}: queda ${esc(o.finNota)}</div>`));
     if (nAv) av.push(fila('Celdas con aviso en el control de obra', String(nAv), "panelIr('avisos')"));
     if (nPend) av.push(fila('Asientos pendientes de contabilizar', String(nPend), "ir('pendientes')"));
-    venc.slice().sort((a,b)=>a.vto.localeCompare(b.vto)).slice(0,5).forEach(x=>av.push(`<div class="muted">· Fra ${esc(x.num)} ${nomO(x.o)} · venció el ${fecha(x.vto)} · ${eur(x.tot)} €</div>`));
-    cards.push(`<section class="card pcard"><h2>Avisos</h2>${av.join('')||'<div class="muted">Sin avisos.</div>'}</section>`); }
+    cards.push(`<section class="card pcard"><h2>Avisos</h2><div>${av.join('')||'<div class="muted">Sin avisos.</div>'}</div></section>`); }
   return `<main>${barraEmpresas()}
     <div class="barra"><h1>Panel de control</h1><span class="muted">${esc(E.razon)} · ${fecha(P.hoyS)}</span></div>
-    <div class="pchips"><span class="muted">Mostrar:</span>${PANEL_BLOQUES.map(([k,t])=>`<button class="chip ${ver(k)?'':'off'}" onclick="panelTog('${k}')">${t}</button>`).join('')}</div>
-    ${blq.join('')}<div class="pgrid">${cards.join('')}</div>
-    <div class="muted" style="margin-top:10px">Solo lo vivo: no salen los presupuestos aparcados ni lo ligado a ellos. Pulsa cualquier cifra para ver el detalle.</div></main>`;
+    <div class="pgrid pgrid4">${cards.join('')}</div>
+    <div class="muted" style="margin-top:8px">Solo lo vivo: no salen los presupuestos aparcados ni lo ligado a ellos. Pulsa cualquier recuadro para ver su informe.</div></main>`;
 }
+/* 01/01/2027: informes del Panel (se abren al pulsar cada recuadro), con varias formas de verlos */
+function infPanel(k, modo){ cerrar(); const P=datosPanel(), T=previsionMeses(P), X=P.prev;
+  const nomO=o=>o?`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}`:'';
+  const btn=(m,t)=>`<button class="chip ${modo===m?'':'off'}" onclick="infPanel('${k}','${m}')">${t}</button>`;
+  const grupo=(L,key,val,extra)=>{ const G={}; L.forEach(x=>{ const kk=key(x)||'—'; (G[kk]=G[kk]||{v:0,n:0,e:0}); G[kk].v=r2e(G[kk].v+val(x)); G[kk].n++; if (extra) G[kk].e=r2e(G[kk].e+extra(x)); }); return Object.entries(G).sort((a,b)=>b[1].v-a[1].v); };
+  const trim=f=>f&&esF(f)?`${Math.floor((+String(f).slice(5,7)-1)/3)+1}T ${String(f).slice(0,4)}`:'sin fecha';
+  const mes=f=>f&&esF(f)?`${['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'][+String(f).slice(5,7)-1]} ${String(f).slice(0,4)}`:'sin fecha';
+  const tabla=(cab,filas)=>`<div class="tabla"><table><thead><tr>${cab.map((c,i)=>`<th${i?' class="n"':''}>${c}</th>`).join('')}</tr></thead><tbody>${filas.join('')||`<tr><td colspan="${cab.length}" class="muted">Nada.</td></tr>`}</tbody></table></div>`;
+  let h='', tit='';
+  if (k==='teso'){ tit='Previsión de tesorería e impuestos'; const c3=[0,1,2,3], e=v=>v?eur(v):'—';
+    const tr=(t,F,cls,n=4)=>`<tr><td style="white-space:normal">${t}</td>${c3.map(q=>`<td class="n ${cls||''}">${q<n?e(F[q]):''}</td>`).join('')}</tr>`;
+    h=`<div class="tabla"><table><thead><tr><th></th>${T.M.map((m,q)=>`<th class="n">${m.nom} ${m.y}${q===3?'<div class="muted" style="font-weight:400">solo impuestos</div>':''}</th>`).join('')}</tr></thead><tbody>
+      ${T.s0!=null?`<tr><td><b>Bancos hoy</b> <span class="muted">(572, ${fecha(P.ultBanco)})</span></td><td class="n"><b>${eur(T.s0)}</b></td><td></td><td></td><td></td></tr>`:''}
+      ${tr('+ Cobros de facturas ya emitidas <span class="muted">(por vencimiento; lo vencido, este mes)</span>',T.cobF,'pos',3)}
+      ${tr('+ Cobros de obras que terminan <span class="muted">(se facturan al terminar; cobro según paga cada cliente)</span>',T.cobO,'pos',3)}
+      ${tr('− Facturas de proveedor ya recibidas',T.pagF,'neg',3)}
+      ${tr('− Proveedores de obras que terminan <span class="muted">(coste sin factura aún, con IVA)</span>',T.pagO,'neg',3)}
+      ${T.imps.map(x=>tr(`− ${esc(x.t)}`,x.F,'neg')).join('')}
+      ${T.saldo[0]!=null?`<tr style="border-top:2px solid #1A8A83"><td><b>Saldo previsto a fin de mes</b></td>${c3.map(q=>`<td class="n ${T.saldo[q]<0?'neg':'pos'}"><b>${eur(T.saldo[q])}</b></td>`).join('')}</tr>`:''}
+      </tbody></table></div>
+      ${tabla(['Sin fecha aún','Importe'],[`<tr><td>Obras pendientes de ejecutar y cobrar <span class="muted">(${T.pendCob.length}; ya sin lo facturado)</span></td><td class="n pos">${eur(sumA(T.pendCob,x=>x.tot))}</td></tr>`,`<tr><td>Obras pendientes de ejecutar y pagar <span class="muted">(${T.pendPag.length}; coste sin factura de proveedor)</span></td><td class="n neg">${eur(sumA(T.pendPag,p=>p.imp))}</td></tr>`])}
+      <h3 style="margin:12px 0 4px">Impuestos: cómo se calcula cada uno</h3>
+      ${[...T.imps,...T.luego.map(x=>({t:`${x.m} ${x.per} · vence el ${fecha(x.lim)} · ${eur(x.imp)} €`, det:x.det||[]}))].map(x=>`<div class="pfila" style="display:block"><b>${esc(x.t)}</b>${(x.det||[]).length?`<div class="muted" style="font-size:9.5pt">${x.det.map(esc).join('<br>')}</div>`:''}${x.nota?`<div class="muted"><b>${esc(x.nota)}</b></div>`:''}</div>`).join('')||'<div class="muted">No hay impuestos a pagar en los próximos meses.</div>'}
+      <div class="muted">Solo salen los impuestos que hay que pagar: si un trimestre no hay retenciones no sale el 111, y el 303 solo si sale a ingresar.</div>
+      ${T.despues.cob||T.despues.pag?`<div class="muted">· Después de ${T.M[2].nom.toLowerCase()}: cobros ${eur(T.despues.cob)} € · pagos ${eur(T.despues.pag)} €</div>`:''}`; }
+  if (k==='cob'){ modo=modo||'cli'; tit=`Cobros · quién me debe · ${eur(sumA(P.cob,x=>x.tot))} €`; const hoy=P.hoyS;
+    h=`<div class="pchips">${btn('cli','Por cliente')}${btn('mes','Por mes de vencimiento')}${btn('trim','Por trimestre')}${btn('fra','Factura a factura')}</div>`;
+    if (modo==='cli') h+=tabla(['Cliente','Facturas','Vencido','Total'],grupo(P.cob,x=>x.o.cliente,x=>x.tot,x=>x.vto&&x.vto<hoy?x.tot:0).map(([c,g])=>`<tr><td>${esc(c)}</td><td class="n">${g.n}</td><td class="n neg">${g.e?eur(g.e):'—'}</td><td class="n"><b>${eur(g.v)}</b></td></tr>`));
+    if (modo==='mes'||modo==='trim') h+=tabla([modo==='mes'?'Mes':'Trimestre','Facturas','Total'],grupo(P.cob.slice().sort((a,b)=>(a.vto||'9').localeCompare(b.vto||'9')),x=>modo==='mes'?mes(x.vto):trim(x.vto),x=>x.tot).sort((a,b)=>0).map(([c,g])=>`<tr><td>${c}</td><td class="n">${g.n}</td><td class="n"><b>${eur(g.v)}</b></td></tr>`));
+    if (modo==='fra') h+=tabla(['Factura','Vence','Total'],P.cob.slice().sort((a,b)=>(a.vto||'9').localeCompare(b.vto||'9')).map(x=>`<tr class="click" onclick="cerrar();editarObra('${x.o.id}')"><td>Fra ${esc(x.num)} · ${nomO(x.o)}</td><td class="n ${x.ven?'neg':''}">${x.vto?fecha(x.vto):'—'}</td><td class="n">${eur(x.tot)}</td></tr>`)); }
+  if (k==='pag'){ modo=modo||'prov'; tit=`Pagos · a quién debo · ${eur(sumA(X.pagos,p=>p.imp))} €`;
+    const rec=X.pagos.filter(p=>p.tipo!=='factura del proveedor por llegar'), lle=X.pagos.filter(p=>p.tipo==='factura del proveedor por llegar');
+    h=`<div class="pchips">${btn('prov','Por proveedor')}${btn('obra','Por llegar, por obra')}${btn('trim','Por trimestre')}</div>`;
+    if (modo==='prov') h+=`<h3>Facturas de proveedor sin pagar · ${eur(sumA(rec,p=>p.imp))} €</h3>`+tabla(['Proveedor','Facturas','Total'],grupo(rec,p=>p.prov,p=>p.imp).map(([c,g])=>`<tr><td>${esc(c)}</td><td class="n">${g.n}</td><td class="n"><b>${eur(g.v)}</b></td></tr>`));
+    if (modo==='obra') h+=`<h3>Por llegar de obras aprobadas · ${eur(sumA(lle,p=>p.imp))} € (IVA incluido)</h3>`+tabla(['Obra','Final','Total'],lle.slice().sort((a,b)=>(a.f||'9').localeCompare(b.f||'9')).map(p=>`<tr class="click" onclick="cerrar();verCostes('${p.o.id}')"><td>${nomO(p.o)}</td><td class="n">${p.f?fecha(p.f):'sin fecha'}</td><td class="n">${eur(p.imp)}</td></tr>`));
+    if (modo==='trim') h+=tabla(['Trimestre','Sin pagar','Por llegar','Total'],(()=>{ const G={}; X.pagos.forEach(p=>{ const q=p.tipo==='factura del proveedor por llegar'?trim(p.f):'ya recibidas'; (G[q]=G[q]||[0,0]); G[q][p.tipo==='factura del proveedor por llegar'?1:0]+=p.imp; }); return Object.entries(G).map(([q,v])=>`<tr><td>${q}</td><td class="n">${v[0]?eur(r2e(v[0])):'—'}</td><td class="n">${v[1]?eur(r2e(v[1])):'—'}</td><td class="n"><b>${eur(r2e(v[0]+v[1]))}</b></td></tr>`); })()); }
+  if (k==='obras'){ modo=modo||'est'; tit='Obras aprobadas';
+    const est=o=>!esF(o.final)?'En marcha':P.porFact(o)>0.004?'Terminada sin facturar':'Terminada y facturada, sin cobrar';
+    h=`<div class="pchips">${btn('est','Por estado')}${btn('cli','Por cliente')}</div>`;
+    const L=P.vivoObras.slice().sort((a,b)=>est(a).localeCompare(est(b)));
+    h+=tabla(['Obra',modo==='cli'?'Cliente':'Estado','Inicio','Final','Aprobado'],(modo==='cli'?L.slice().sort((a,b)=>String(a.cliente).localeCompare(String(b.cliente))):L).map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${nomO(o)}</td><td class="n">${modo==='cli'?esc(o.cliente||''):est(o)}</td><td class="n">${esF(o.inicio)?fecha(o.inicio):'<span style="color:#C00000">sin inicio</span>'}</td><td class="n">${esF(o.final)?fecha(o.final):'—'}</td><td class="n">${eur(o.presup||0)}</td></tr>`)); }
+  if (k==='fact'){ tit='Pendiente de facturar (sin IVA)'; const L=P.vivoObras.filter(o=>P.porFact(o)>0.004).sort((a,b)=>P.porFact(b)-P.porFact(a));
+    h=tabla(['Obra','Estado','Aprobado','Ya facturado','Pendiente de facturar'],L.map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${nomO(o)}</td><td class="n">${esF(o.final)?'Terminada':'En marcha'}</td><td class="n">${eur(o.presup||0)}</td><td class="n">${eur(factReal(o))}</td><td class="n"><b>${eur(P.porFact(o))}</b></td></tr>`)); }
+  if (k==='pres'){ tit='Presupuestos enviados sin respuesta'; h=tabla(['Fecha','Presupuesto','Importe'],P.enviados.slice().sort((a,b)=>String(b.presu).localeCompare(String(a.presu))).map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${fecha(o.presu)}</td><td>${o.nPresup?esc(o.nPresup)+' · ':''}${nomO(o)}</td><td class="n">${o.presup?eur(o.presup):'—'}</td></tr>`)); }
+  if (k==='rent'){ tit='Rentabilidad (margen sobre coste)'; const L=P.vivoObras.map(o=>({o,i:+o.presup||0,c:costeObraCO(o)})).sort((a,b)=>(b.i-b.c)-(a.i-a.c));
+    h=tabla(['Obra','Aprobado','Coste','Beneficio','%'],L.map(x=>`<tr class="click" onclick="cerrar();verCostes('${x.o.id}')"><td>${nomO(x.o)}</td><td class="n">${eur(x.i)}</td><td class="n">${eur(x.c)}</td><td class="n ${x.i-x.c<0?'neg':'pos'}">${eur(r2e(x.i-x.c))}</td><td class="n">${x.c?Math.round((x.i-x.c)/x.c*100)+' %':'—'}</td></tr>`)); }
+  modal(`<div class="pinf"><h2 style="margin-top:0">${tit}</h2>${h}<div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div></div>`); }
 
 /* ---------- Cierre virtual ---------- */
 function pCierre(){
@@ -2051,6 +2141,13 @@ function impuestosPrevistos(){
     const reg=regimenIS(e,Y), cu=cuotaIS(Math.max(0,r),reg,Y), p202=sumA(R.filter(x=>x.m==='202'&&!x.informativo&&x.per.endsWith(String(Y))),x=>x.imp);
     R.push({m:'200', per:`Ejercicio ${Y}`, lim:`${Y+1}-07-25`, imp:Math.max(0,Math.round((cu-p202)*100)/100), est:true,
       det:[`Resultado contable ${Y} hasta ${fecha(ult)} (antes de impuesto): ${eur(r)} €`, `Régimen ${reg} ${Y}: ${textoEscala(reg,Y)} → cuota ${eur(cu)} €`, p202?`− pagos fraccionados (202) de ${Y}: ${eur(p202)} €`:'', 'Sin ajustes fiscales: es una previsión'].filter(Boolean)}); }
+  if (modelos.includes('200') && hoy<=new Date(`${Y}-07-25T23:59:59`)){ /* 01/01/2027: Sociedades del año pasado, que se paga en julio de este año */
+    const y=Y-1; let r=0, acta=0; for (const a of CO().asientos){ if (+a[1].slice(0,4)!==y) continue;
+      for (const [c,v] of a[4]) if (c.startsWith('473')) acta+=v;
+      if (a[4].some(l=>l[0].startsWith('129')) && a[4].filter(l=>esPyG(l[0])).length>2) continue; for (const [c,v] of a[4]) if (esPyG(c) && !c.startsWith('630')) r-=v; }
+    const reg=regimenIS(e,y), cu=cuotaIS(Math.max(0,r),reg,y), imp=Math.max(0,Math.round((cu-acta)*100)/100);
+    if (imp>0.004) R.push({m:'200', per:`Ejercicio ${y}`, lim:`${Y}-07-25`, imp, est:true,
+      det:[`Resultado contable ${y} (antes de impuesto): ${eur(r)} €`, `Régimen ${reg} ${y}: ${textoEscala(reg,y)} → cuota ${eur(cu)} €`, acta?`− retenciones y pagos a cuenta de ${y} (cuenta 473): ${eur(acta)} €`:'', 'Sin ajustes fiscales: es una previsión; manda el modelo 200 que se presente'].filter(Boolean)}); }
   R.forEach(x=>{ x.dias=Math.round((new Date(x.lim)-new Date(isoD(hoy)))/864e5); x.ult=ult; });
   return R.filter(x=>x.dias>=-60 && !(x.dias<0 && Math.abs(x.imp)<0.005)).sort((a,b)=>a.lim.localeCompare(b.lim)); }
 /* Clientes que cierran su ejercicio en diciembre (lista en la configuración privada): todo lo terminado debe facturarse antes del día límite. Aviso desde el 25/11. */
