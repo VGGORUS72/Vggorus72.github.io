@@ -335,7 +335,8 @@ if (!S.datos.AS.cliCIF){ const nc=v=>String(v||'').toUpperCase().replace(/[^A-Z0
   L.sort((a,b)=>(a.codigo||'z').localeCompare(b.codigo||'z')); S.datos.AS.clientes=L; S.datos.AS.cliCIF=true; }
 { const porFila = {}; DATOS_AS.obras.forEach(o=>porFila[o.fila]=o);  /* tus celdas en rojo del Excel pasan a ser avisos (botón derecho para quitarlos) */
   S.datos.AS.obras.forEach(o=>{ if (!o.marcas) o.marcas={}; if (!o.notasCelda) o.notasCelda={}; if (!o.mx && o.fila && porFila[o.fila]) { Object.assign(o.marcas, porFila[o.fila].marcasExcel||{}); o.mx=1; } }); }
-{ const L=S.datos.AS.clientes; DATOS_AS.clientes.forEach((n,i)=>{ const c=L.find(x=>x.codigo===n.codigo&&x.razon===n.razon) || L.find(x=>x.razon===n.razon);
+/* 02/01/2027: los datos de arranque del 09/12 solo se aplican una vez; después manda lo guardado (no se resucitan fichas) */
+if (!S.datos.AS.semillaCli1) { S.datos.AS.semillaCli1=true; const L=S.datos.AS.clientes; DATOS_AS.clientes.forEach((n,i)=>{ const c=L.find(x=>x.codigo===n.codigo&&x.razon===n.razon) || L.find(x=>x.razon===n.razon);
     if (!c) { L.push(Object.assign({id:'c'+Date.now()+i, abreviatura: abrev(n.razon), diasPago:'', codigosIVA:'R16', recargo:''}, n)); return; }
     if (n.abreviatura && c.abreviatura === (c.razon||'').split(/[ ,.]/)[0]) c.abreviatura = n.abreviatura;  /* nombre corto como en tu control de obra */
     Object.keys(n).forEach(k=>{ if ((c[k]==null||c[k]==='') && n[k]!=null && n[k]!=='') c[k]=n[k]; }); }); }
@@ -649,6 +650,11 @@ function alertasCostes(o){ if (!(o.costesPrev&&o.costesPrev.length)) return []; 
   return A; }
 function okAlertaCoste(id,key){ const o=D().obras.find(x=>x.id===id); (o.okCostes=o.okCostes||{})[key]=isoD(new Date()); guardar(); cerrar(); pintar(); verCostes(id); }
 function sincCoste(o){ if (o.costesPrev&&o.costesPrev.length){ if (o.costeAnt===undefined) o.costeAnt={coste:o.coste, formula:o.costeFormula||null}; o.coste=costePrevisto(o); } }
+/* 01/01/2027 (Vicente): el cierre dice lo que gana la obra (importe del cliente − coste real, y % sobre coste) y, aparte,
+   si el coste real ha salido igual, por encima o por debajo de lo previsto. Antes decía «has ganado 0,00 €» y se leía como sin margen. */
+function benefTxt(o,prev,real){ const b=r2e((o.presup||0)-real), pc=real?Math.round(b/real*1000)/10:0, d=r2e(real-prev);
+  return `<b style="color:${b<0?'#C00000':'#1E7B34'}">Beneficio de la obra: ${eur(b)} € (${pc} % sobre coste)</b> · facturas al cliente ${eur(o.presup||0)} € − coste real ${eur(real)} €. `+
+    (Math.abs(d)<0.02?'El coste real es igual al previsto.':d>0?`<b style="color:#C00000">El coste real supera lo previsto en ${eur(d)} €.</b>`:`El coste real es ${eur(-d)} € menor que lo previsto.`); }
 function verCostes(id){ const o=D().obras.find(x=>x.id===id); const P=o.costesPrev||[]; const hoy=isoD(new Date());
   const prev=costePrevisto(o), real=costeReal(o), {filas,sueltas}=comparaCostes(o), A=alertasCostes(o);
   const fl=!P.length && o.costeFormula ? lineasDeFormula(o.costeFormula) : null;
@@ -656,7 +662,7 @@ function verCostes(id){ const o=D().obras.find(x=>x.id===id); const P=o.costesPr
   const cierre=o.cierreCostes;
   modal(`<h2 style="margin-top:0">Costes de la obra · ${esc(o.nPresup||'')} ${esc(o.cliente||'')} · ${esc(o.descripcion||'')}</h2>
     <div class="cpk">${[['Importe cliente',eur(o.presup)],['Coste previsto',eur(prev)],['Coste real (facturas y gastos)',eur(real)],['Beneficio previsto',eur((o.presup||0)-prev)],
-      esF(o.final)&&real>0?['Real − previsto',eur(real-prev),real-prev>0.01?'#C00000':'#1E7B34']:['Pendiente de facturar por proveedores',eur(Math.max(prev-real,0))]].map(k=>`<div><span>${k[0]}</span><b style="${k[2]?'color:'+k[2]:''}">${k[1]} €</b></div>`).join('')}</div>
+      esF(o.final)&&real>0?['Beneficio real',eur((o.presup||0)-real)+` € · ${(o.presup||0)&&real?Math.round(((o.presup||0)-real)/real*1000)/10:0} % sobre coste`,(o.presup||0)-real<0?'#C00000':'#1E7B34']:['Pendiente de facturar por proveedores',eur(Math.max(prev-real,0))]].map(k=>`<div><span>${k[0]}</span><b style="${k[2]?'color:'+k[2]:''}">${k[1]}${String(k[1]).includes('€')?'':' €'}</b></div>`).join('')}</div>
     ${bloqueDocsObra(o)}
     ${A.length?`<div class="aviso" style="margin-top:8px;border-color:#E0A800;background:#FFF6DC;color:#6B4E00"><b>Avisos para tu OK:</b>${A.map(a=>`<div style="margin-top:4px">• ${esc(a.t)} <button class="btn" style="min-height:26px;padding:0 8px" onclick="okAlertaCoste('${id}','${a.key}')">OK</button></div>`).join('')}</div>`:''}
     <h3>1 · Coste previsto (lo que pones tú)</h3>
@@ -673,13 +679,14 @@ function verCostes(id){ const o=D().obras.find(x=>x.id===id); const P=o.costesPr
     ${filas.length||sueltas.length?`<div class="tabla"><table><thead><tr><th>Proveedor</th><th class="n">Previsto</th><th class="n">Facturado</th><th class="n">Pendiente</th><th>Situación</th></tr></thead><tbody>
       ${filas.map(r=>{ const d=r.fact-r.prev; return `<tr><td>${esc(r.nom)}${r.fras.length?`<div class="muted" style="font-size:9pt">${r.fras.map(x=>`${esc(x.con)} ${fechaCorta(x.f)} · ${eur(x.base)}`).join('<br>')}</div>`:''}</td><td class="n">${eur(r.prev)}</td><td class="n">${eur(r.fact)}</td><td class="n">${d<0?eur(-d):''}</td>
         <td style="${d>0.01?'color:#C00000;font-weight:700':''}">${noFactura(r.nom)?'No factura: cuenta como real, fuera de contabilidad':!r.fact?'Sin factura':d>0.01?'Por encima '+eur(d)+' €':Math.abs(d)<0.02?'Cuadrado':'En curso'}</td></tr>`; }).join('')}
-      ${sueltas.map(x=>`<tr><td>${esc(x.nom)}<div class="muted" style="font-size:9pt">${esc(x.con)} ${fechaCorta(x.f)}</div></td><td class="n">—</td><td class="n">${eur(x.base)}</td><td></td><td style="color:#C00000">Sin línea en el previsto</td></tr>`).join('')}
+      ${!P.length&&sueltas.length?(()=>{ const f=sumA(sueltas,x=>x.base), d=r2e(f-prev); return sueltas.map((x,i)=>`<tr><td>${esc(x.nom)}<div class="muted" style="font-size:9pt">${esc(x.con)} ${fechaCorta(x.f)}</div></td><td class="n">${i?'':eur(prev)}</td><td class="n">${eur(x.base)}</td><td class="n">${!i&&d<0?eur(-d):''}</td><td style="${!i&&d>0.01?'color:#C00000;font-weight:700':''}">${i?'':d>0.01?'Por encima '+eur(d)+' € del coste previsto':Math.abs(d)<0.02?'Cuadrado con el coste previsto':'En curso'}</td></tr>`).join(''); })()
+      :sueltas.map(x=>`<tr><td>${esc(x.nom)}<div class="muted" style="font-size:9pt">${esc(x.con)} ${fechaCorta(x.f)}</div></td><td class="n">—</td><td class="n">${eur(x.base)}</td><td></td><td style="color:#C00000">Sin línea en el previsto</td></tr>`).join('')}
       </tbody></table></div>`:'<div class="muted">Aún no hay facturas de proveedor vinculadas a esta obra.</div>'}
     <h3>3 · Gastos reales apuntados a mano (tickets, compras sin factura en contabilidad)</h3>
     ${(o.costesReales||[]).map((c,i)=>`<div class="cpl"><span>${fecha(c.f)}</span><b>${esc(c.prov)}</b><span>${esc(c.con||'')}</span><b>${eur(c.imp)} €</b><button class="btn" onclick="borrarCoste('${id}',${i})">Quitar</button></div>`).join('')}
     <div class="cpl nueva"><input type="date" id="cr_f" value="${hoy}"><input id="cr_p" placeholder="Bricomart, contenedor…" list="cp_lista"><input id="cr_c" placeholder="Ticket, nº de contenedores…"><input id="cr_i" class="imp" type="number" step="0.01" placeholder="Importe"><button class="btn" onclick="anadirCoste('${id}')">Añadir</button></div>
-    ${esF(o.final)?`<h3>4 · Cierre de costes</h3>${cierre?`<div class="aviso">Cerrada el ${fecha(cierre.f)}: previsto ${eur(cierre.prev)} € · real ${eur(cierre.real)} € · ${cierre.real>cierre.prev?'has perdido '+eur(cierre.real-cierre.prev):'has ganado '+eur(cierre.prev-cierre.real)} € respecto a lo previsto. <button class="btn" style="min-height:26px" onclick="cerrarCostes('${id}',true)">Reabrir</button></div>`
-      :!real?`<div class="aviso">Aún no hay facturas ni gastos reales de esta obra: el cierre de costes se hace cuando lleguen.</div>`:`<div class="aviso">Previsto ${eur(prev)} € · real ${eur(real)} € → ${real>prev?'<b style="color:#C00000">has perdido '+eur(real-prev)+' €</b>':'<b style="color:#1E7B34">has ganado '+eur(prev-real)+' €</b>'} respecto a lo previsto. <button class="btn p" style="min-height:28px" onclick="cerrarCostes('${id}')">OK, cerrar costes</button><div class="muted">Al cerrar, la columna Coste del control de obra pasa a mostrar el coste real (en rojo si supera lo previsto).</div></div>`}`:''}
+    ${esF(o.final)?`<h3>4 · Cierre de costes</h3>${cierre?`<div class="aviso">Cerrada el ${fecha(cierre.f)}. ${benefTxt(o,cierre.prev,cierre.real)} <button class="btn" style="min-height:26px" onclick="cerrarCostes('${id}',true)">Reabrir</button></div>`
+      :!real?`<div class="aviso">Aún no hay facturas ni gastos reales de esta obra: el cierre de costes se hace cuando lleguen.</div>`:`<div class="aviso">${benefTxt(o,prev,real)} <button class="btn p" style="min-height:28px" onclick="cerrarCostes('${id}')">OK, cerrar costes</button><div class="muted">Al cerrar, la columna Coste del control de obra pasa a mostrar el coste real (en rojo si supera lo previsto).</div></div>`}`:''}
     <div class="barra" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 function anadirCP(id){ const o=D().obras.find(x=>x.id===id); const g=k=>document.getElementById(k).value.trim(); const imp=Number(g('cp_i').replace(',','.'));
   if (!imp && g('cp_t')!=='gratis') return alert('Pon el importe (en negativo si es una rebaja).'); if (!g('cp_p')&&!g('cp_c')) return alert('Pon el proveedor o el concepto.');
@@ -1486,6 +1493,10 @@ function cuadre(P){ const R=[]; if (!CO()) return R; const C=CO(), r=x=>Math.rou
     F.forEach(x=>{ const RP=repartoV(V[x.id]); const ids=RP?RP.map(t=>t[0]):(V[x.id]&&V[x.id]!=='no'?[V[x.id]]:(asig[x.id]&&asig[x.id].conf==='alta'?[asig[x.id].o.id]:[]));
       ids.forEach(id=>{ const o=byId.get(id); if (!o){ R.push({g:'vin', t:`${esc(x.nom)} · ${esc(x.con)} unida a una obra que ya no existe`, n:eur(x.base)+' €', on:`PX.ct='v';ir('px_costes')`}); return; }
         const i=inicioObra(o); if (i && x.f < masDias(i,-30)) R.push({g:'vin', t:`${esc(x.nom)} · ${esc(x.con)} del ${fechaCorta(x.f)} unida a «${esc(o.cliente||'')} · ${esc(o.descripcion||'')}», que empezó el ${fechaCorta(i)}`, n:eur(x.base)+' €', on:`verCostes('${o.id}')`}); }); }); } catch(e){}
+  /* 6 · 01/01/2027 (Vicente: «¿por qué no estaban esos PDF?»): factura de proveedor en la contabilidad SIN su PDF en el
+     almacén. Fallo que lo causó: las 11 facturas de Manu del 14/12 cayeron entre la carga del disco y el buzón del correo. */
+  if (DP.docs){ try { const sin=factProv().filter(x=>x.f>='2026-10-01' && !/^6(2[1-9]|3|4)/.test(x.cta||'') && !pdfDeFactura(x));
+    if (sin.length) R.push({g:'pdf', t:`Facturas de proveedor contabilizadas sin su PDF en Documentos (desde octubre): ${sin.slice(0,6).map(x=>esc(x.nom.split(/[ ,]/)[0])+' '+esc(String(x.con).replace(/^Su Fra\s*/i,''))).join(', ')}${sin.length>6?'…':''}`, n:String(sin.length), on:"ir('documentos')"}); } catch(e){} }
   /* 5 · documentos de 2026 en adelante colgados de una obra que no existe (nombre que no es de ninguna obra) */
   if (DP.docs){ const E=new Set(); [...(D().obras||[]),...histTodas()].forEach(o=>etiqsObra(o).forEach(k=>E.add(k)));
     const malos=DP.docs.filter(d=>d.obra && (+d.anio||0)>=2026 && String(d.obra).split('‖').some(x=>/^\s*20(2[6-9])/.test(x) && !E.has(nkO(x))));
@@ -1497,7 +1508,7 @@ function cuadreDocs(){ const E=new Set(); [...(D().obras||[]),...histTodas()].fo
     ${L.map(d=>`<div class="pfila"><span>${esc(d.proveedor||'')} · ${esc(d.titulo||'')}<div class="muted" style="font-size:9pt">ahora en: ${esc(d.obra)}</div></span><button class="btn" onclick="obraParaDoc(${d.id})">📎 Obra</button></div>`).join('')}
     <div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 function panelCuadre(P){ let R=[]; try { R=cuadre(P); } catch(e){ return `<section class="card pcard vbox"><h2>Comprobación</h2><div class="am">No se ha podido comprobar: ${esc(e.message||e)}</div></section>`; }
-  const mal=R.filter(x=>!x.info), T={cli:'Clientes: Panel contra contabilidad',prov:'Proveedores: facturas repetidas',asi:'Asientos',vin:'Facturas unidas a una obra imposible',doc:'Documentos'};
+  const mal=R.filter(x=>!x.info), T={cli:'Clientes: Panel contra contabilidad',prov:'Proveedores: facturas repetidas',asi:'Asientos',vin:'Facturas unidas a una obra imposible',doc:'Documentos',pdf:'Facturas sin su PDF'};
   if (!mal.length) return `<div class="muted" style="margin:0 0 8px">✓ Comprobado: contabilidad, banco, control de obra y documentos cuadran${R.length?' · '+R.map(x=>x.t).join(' · '):''}.</div>`;
   const G={}; R.forEach(x=>(G[x.g]=G[x.g]||[]).push(x));
   return `<section class="card pcard vbox" style="border:2px solid #9A6A00"><h2>⚠ Comprobación: hay ${mal.length} cosa${mal.length===1?'':'s'} que no cuadra${mal.length===1?'':'n'} <small class="muted">no te fíes de esas cifras hasta arreglarlas · pulsa y vas directo</small></h2>
@@ -1661,8 +1672,13 @@ async function dpCargar(){ if (!window.docsNube||DP.cargando) return; DP.cargand
   try { const T=await window.docsNube.lista(); DP.papelera=T.filter(d=>d.papelera); DP.docs=T.filter(d=>!d.papelera); } catch(e){ DP.err='No se pudo leer el almacén: '+(e.message||e); } DP.cargando=false; pintar(); }
 function dpElegir(inp){ const fs=[...inp.files]; const L=[], fuera=[];
   for (const f of fs){ const raiz=(f.webkitRelativePath||'').split('/')[0]; const rel=(f.webkitRelativePath||f.name).split('/').slice(1).join('/')||f.name; const c=/^_CORREO /i.test(raiz)?dpClasificaCorreo(rel,f):DP_NUESTRAS.test(raiz)?dpClasificaNuestro(raiz,rel,f):dpClasifica(rel,f); if (c){ c._f=f; L.push(c); } else fuera.push(rel); }
-  const ya=new Set((DP.docs||[]).map(d=>d.origen));
-  DP.sub={lista:L.filter(c=>!ya.has(c.origen)), yaEstaban:L.filter(c=>ya.has(c.origen)).length, fuera, hechos:0, fallos:[], enMarcha:false}; pintar(); }
+  /* 02/01/2027 (Vicente: «un solo almacén»): antes solo se miraba la ruta, y el mismo PDF entrado por la carpeta y por el correo
+     quedaba dos veces (391 copias fusionadas el 02/01). Ahora también cuenta como ya subido si coinciden tamaño y nombre del archivo. */
+  const ya=new Set((DP.docs||[]).map(d=>d.origen)), yaDoc=new Set((DP.docs||[]).map(dpHuella)), dentro=new Set();
+  const esta=c=>{ const h=dpHuella(c); if (ya.has(c.origen)||yaDoc.has(h)||dentro.has(h)) return true; dentro.add(h); return false; };
+  const nuevos=L.filter(c=>!esta(c));
+  DP.sub={lista:nuevos, yaEstaban:L.length-nuevos.length, fuera, hechos:0, fallos:[], enMarcha:false}; pintar(); }
+function dpHuella(d){ const n=String(d.origen||d.titulo||'').split('/').pop().replace(/\.[^.]+$/,'').replace(/\s*\(\d+\)\s*$/,'').replace(/\.x\s*$/i,''); return (d.bytes||0)+'|'+normT(n).replace(/[^a-z0-9]/g,''); }
 async function dpSubir(){ const S=DP.sub; if (!S||S.enMarcha) return; S.enMarcha=true; pintar();
   let i=0; const uno=async()=>{ while(i<S.lista.length){ const c=S.lista[i++]; try {
       const ext=(c.origen.split('.').pop()||'').toLowerCase(); await window.docsNube.subir(c.archivo, c._f, DP_MIME[ext]||'application/octet-stream');
@@ -1849,12 +1865,24 @@ const esNuestro = d => DP_CLI.includes((d.gremios||[])[0]);
 function presClienteDe(o){ const n=String(o.nPresup||'').match(/\d{3,}/); if (!n) return {app:[],ant:[]};
   const app=presD().filter(p=>String(p.n)===n[0]); return {app, ant:(typeof PRES_AS!=='undefined'&&PRES_AS?PRES_AS:[]).map((x,i)=>({x,i})).filter(z=>String(z.x.n)===n[0]&&!app.some(p=>p.v==z.x.v))}; }
 /* proveedores de la obra: líneas del coste previsto + facturas de la contabilidad + documentos asociados */
+/* 01/01/2027 (Vicente: «falta la factura de Manu» con la factura ya contabilizada): el PDF de una factura de proveedor se
+   busca solo en el almacén por proveedor + número + año, aunque no se colgara de la obra. Así todo queda ligado sin hacer nada. */
+function provCasa(a,b){ if (provClave(a)===provClave(b)) return true; const W=t=>new Set((normT(t).toUpperCase().match(/[A-ZÑ]{4,}/g)||[]).filter(w=>!['SERVICIOS','INSTALACIONES','SPAIN','IBERICA','MADRID'].includes(w)));
+  const A=W(a), B=W(b); for (const w of A) if (B.has(w)) return true; return false; }
+function pdfDeFactura(x){ if (!DP.docs) return null; const n=String((String(x.con||'').match(/(\d+)\s*$/)||String(x.con||'').match(/(\d+)/)||[])[1]||'').replace(/^0+/,''); if (!n) return null;
+  const yy=String(x.f||'').slice(2,4), re=new RegExp('(^|[^0-9])0*'+n+'([^0-9]|$)'), txt=d=>String(d.titulo||'')+' '+String(d.origen||'').split('/').pop();
+  const P=DP.docs.filter(d=>d.tipo==='factura' && provCasa(d.proveedor||'',x.nom)), C=P.filter(d=>re.test(txt(d)));
+  const porNum = C.find(d=>new RegExp('(^|[^0-9])0*'+n+'[-_ /]'+yy+'([^0-9]|$)').test(txt(d))) || C.find(d=>String(d.anio||'')===String(x.f||'').slice(0,4));
+  if (porNum) return porNum;
+  /* el proveedor numera distinto que la contabilidad (p. ej. Mingo): un único PDF suyo de esas fechas (±10 días) */
+  const cerca=P.filter(d=>d.fecha_doc && Math.abs((new Date(d.fecha_doc)-new Date(x.f))/864e5)<=10); return cerca.length===1?cerca[0]:null; }
 function provsObra(o){ const R={}, add=(nom,k)=>{ k=k||provClave(nom); return R[k]=R[k]||{k,nom,lineas:[],fras:[],docs:[]}; };
   (o.costesPrev||[]).forEach(c=>{ if (!c.prov || ['ajuste','mecomo','gratis'].includes(c.tipo)) return; add(c.prov).lineas.push(c); });
   if (D().obras.includes(o)) facturasObra(o).forEach(x=>add(x.nom).fras.push(x));
   docsObra(o).filter(d=>!esNuestro(d)).forEach(d=>add(d.proveedor).docs.push(d));
   return Object.values(R).map(r=>{ const conPres=r.lineas.some(c=>c.tipo==='pres')||!r.lineas.length;
     const pres=r.docs.filter(d=>d.tipo==='presupuesto'), fra=r.docs.filter(d=>d.tipo==='factura');
+    r.fras.forEach(x=>{ const d=pdfDeFactura(x); if (d && !fra.some(z=>z.id===d.id)) fra.push(d); });   /* 01/01/2027: unida por su asiento */
     r.nf=noFactura(r.nom); r.okPres=!conPres||pres.length>0; r.prev=sumA(r.lineas,c=>c.imp); r.fact=sumA(r.fras,x=>x.base);
     r.falta=(r.lineas.length&&r.fras.length&&!o.cierreCostes)?Math.max(Math.round((r.prev-r.fact)*100)/100,0):0;
     r.okFra=r.nf||((fra.length>0||r.fras.length>0)&&r.falta<0.02); r.pres=pres; r.fra=fra; return r; }); }
@@ -2055,7 +2083,9 @@ function factProv(){
   return R; }
 function docsDe(nom){ const N=normT(nom).toUpperCase(); const claves=[]; for (const k in ALIAS_PROV) if (N.includes(normT(k).toUpperCase())) claves.push(normT(ALIAS_PROV[k]).toUpperCase());
   (N.match(/[A-Z]{5,}/g)||[]).forEach(w=>claves.push(w));
-  return (DOCS_PROV||[]).filter(d=>{ const k=normT(d[0]+' '+d[1]).toUpperCase(); return claves.some(c=>k.includes(c)); }); }
+  /* 02/01/2027: un solo almacén. Se miran los presupuestos del almacén (Documentos), no la lista antigua del 09/12 */
+  const F=DP.docs ? DP.docs.filter(d=>d.tipo==='presupuesto').map(d=>[String((d.gremios||[])[0]||''), d.proveedor||'', d.titulo||'']) : (DOCS_PROV||[]);
+  return F.filter(d=>{ const k=normT(d[0]+' '+d[1]).toUpperCase(); return claves.some(c=>k.includes(c)); }); }
 let _vc=null;
 function vinculosAuto(){
   const key=(CO()?CO().asientos.length:0)+'|'+JSON.stringify(vincD()).length+'|'+(D().obras||[]).length+'|'+vista.emp;
