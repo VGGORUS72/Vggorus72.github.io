@@ -1791,7 +1791,18 @@ function obraPorId(id){ return (D().obras||[]).find(x=>x.id===id) || histTodas()
    Los documentos asociados antes solo con el nombre siguen saliendo en todas las del mismo nombre hasta que se repartan. */
 function obrasMismoNombre(o){ const k=nkO(obraEtiq(o)), m=new Map(); [...(D().obras||[]),...histTodas()].forEach(x=>{ if (nkO(obraEtiq(x))===k) m.set(x.id,x); }); return [...m.values()]; }
 function etiqDoc(o){ const n=String(o.nPresup||'').trim(); return n && obrasMismoNombre(o).length>1 ? `${obraEtiq(o)} · ${n}` : obraEtiq(o); }
-function docsObra(o){ const e=nkO(etiqDoc(o)), b=nkO(obraEtiq(o)); return (DP.docs||[]).filter(d=>d.obra && String(d.obra).split('‖').some(x=>{ const t=nkO(x); return t===e || t===b; })); }
+/* 01/01/2027 (orden del usuario): los documentos siguen a su obra aunque se le cambie el nombre.
+   Cada obra guarda sus nombres anteriores (etiqAnt) y los documentos se buscan también por ellos. */
+function etiqsObra(o){ return new Set([etiqDoc(o), obraEtiq(o), ...(o.etiqAnt||[])].map(nkO)); }
+function docsObra(o){ const E=etiqsObra(o); return (DP.docs||[]).filter(d=>d.obra && String(d.obra).split('‖').some(x=>E.has(nkO(x)))); }
+/* al renombrar una obra, sus documentos pasan al nombre nuevo en el almacén */
+async function renombrarDocsObra(ob, viejas){ if (!window.docsNube || !DP.docs) return;
+  const V=new Set(viejas.map(nkO)), nuevo=etiqDoc(ob); let n=0, fallos=0;
+  for (const d of DP.docs){ if (!d.obra) continue; const partes=String(d.obra).split('‖').map(x=>x.trim());
+    if (!partes.some(x=>V.has(nkO(x)))) continue;
+    const v=[...new Set(partes.map(x=>V.has(nkO(x))?nuevo:x))].join(' ‖ ');
+    try { await window.docsNube.obra(d.id,v); d.obra=v; n++; } catch(e){ fallos++; } }
+  if (n||fallos){ vista.toast=`Obra renombrada: ${n} documento(s) pasados al nombre nuevo${fallos?` · ${fallos} no se han podido cambiar (siguen encontrándose por el nombre antiguo)`:''}.`; pintar(); } }
 const esNuestro = d => DP_CLI.includes((d.gremios||[])[0]);
 function presClienteDe(o){ const n=String(o.nPresup||'').match(/\d{3,}/); if (!n) return {app:[],ant:[]};
   const app=presD().filter(p=>String(p.n)===n[0]); return {app, ant:(typeof PRES_AS!=='undefined'&&PRES_AS?PRES_AS:[]).map((x,i)=>({x,i})).filter(z=>String(z.x.n)===n[0]&&!app.some(p=>p.v==z.x.v))}; }
@@ -3778,8 +3789,10 @@ function guardarObra(id){
   const nuevoFinal = vincObligatoria() && esF(datos.final) && !(antes && esF(antes.final));
   /* 22/12/2026 (orden del usuario): al poner la fecha de inicio salta el correo de acceso a la obra (personal y vehículos de sus proveedores + Acronem) */
   const nuevoInicio = esF(datos.inicio) && !(antes && esF(antes.inicio));
+  const etiqViejas = antes ? [etiqDoc(antes), obraEtiq(antes)] : [], nomViejo = antes ? nkO(obraEtiq(antes)) : null;
   let ob; if (id) ob=Object.assign(D().obras.find(x=>x.id===id), datos);
   else { ob=Object.assign({id:'n'+Date.now()}, datos); D().obras.unshift(ob); }
+  if (antes && nomViejo!==nkO(obraEtiq(ob))){ ob.etiqAnt=[...new Set([...(ob.etiqAnt||[]), ...etiqViejas])]; renombrarDocsObra(ob, etiqViejas); }
   if (nuevaAcep) ob.vincPend=datos.acepta;
   if (nuevoFinal) ob.finPend=datos.final;
   if (nuevoInicio) ob.accesoPend=datos.inicio;
