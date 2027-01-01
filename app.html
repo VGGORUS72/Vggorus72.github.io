@@ -3078,11 +3078,16 @@ const CV = {tab:'sumas', anio:2026, cta:'', q:'', grupo:'', pag:1, nivel:10, has
 const MODOS={reg:'Antes de la regularización', cierre:'Antes del cierre', despues:'Después del cierre'};
 let _co=null;
 const _cos={};
-function CO(){ const K=vista.emp, C0=CONTAS[K]; if (!C0) return null; const X=D().asientosApp||[]; let c=_cos[K];
+/* 01/01/2027 (orden del usuario: «todo ligado y automatizado»): un asiento hecho en el programa que ya está en la
+   contabilidad cargada (misma fecha, mismas cuentas y mismos importes) no se cuenta dos veces. Fallo que no se repite:
+   Mingo Fra 143 y Ntras Fras 89, 90 y 91 metidas en el programa y luego llegadas con el diario de Datisa. */
+function huellaAs(a){ return a[1]+'|'+(a[4]||[]).map(l=>l[0]+':'+(Math.round(Number(l[1])*100))).sort().join(','); }
+function appSinDuplicar(C0, X){ if (!X.length) return X; const H=new Set(C0.asientos.map(huellaAs)); return X.filter(a=>!H.has(huellaAs(a))); }
+function CO(){ const K=vista.emp, C0=CONTAS[K]; if (!C0) return null; const XR=D().asientosApp||[]; let c=_cos[K]; let X=XR;
   const Q=D().asientosQuitados||[];  /* asientos de Datisa eliminados (solo en empresas de pruebas, con OK del usuario) */
-  if (!c || c.n!==X.length || c.v!==D()._vApp || c.q!==Q.length){ const base=a129((Q.length? C0.asientos.filter(a=>!Q.includes(a[0])) : C0.asientos).concat([])), cu=Object.assign({}, C0.cuentas, D().cuentasApp||{});
+  if (!c || c.n!==XR.length || c.v!==D()._vApp || c.q!==Q.length || c.b!==C0.asientos.length){ X=appSinDuplicar(C0, XR); const base=a129((Q.length? C0.asientos.filter(a=>!Q.includes(a[0])) : C0.asientos).concat([])), cu=Object.assign({}, C0.cuentas, D().cuentasApp||{});
     const ys=new Set(C0.asientos.map(a=>+a[1].slice(0,4))); ys.forEach(y=>{ cu['129000'+y]=cu['129000'+y]||'RESULTADO DEL EJERCICIO '+y; cu['121000'+y]=cu['121000'+y]||'RESULTADOS NEGATIVOS EJERCICIO '+y; });
-    c=_cos[K]={n:X.length, v:D()._vApp, q:Q.length, origen:C0.origen+(X.length?` + ${X.length} asientos del programa`:'')+(Q.length?` − ${Q.length} eliminados`:''),
+    c=_cos[K]={n:XR.length, b:C0.asientos.length, v:D()._vApp, q:Q.length, origen:C0.origen+(X.length?` + ${X.length} asientos del programa`:'')+(XR.length>X.length?` (${XR.length-X.length} ya estaban en la contabilidad y no se cuentan dos veces)`:'')+(Q.length?` − ${Q.length} eliminados`:''),
     cuentas: cu,
     asientos: X.length ? base.concat(a129(X)).sort((a,b)=>a[1].localeCompare(b[1])||String(a[0]).localeCompare(String(b[0]))) : base}; }
   return c; }
