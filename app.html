@@ -160,10 +160,13 @@ nav .m.sub{padding:8px 12px 8px 26px;font-size:13px}
 .pcard h2{margin:0 0 8px;font-size:16px;color:var(--c1)}
 .pfila{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #EEF2F2;font-size:14px}
 .pfila:last-child{border-bottom:0}.pfila b{white-space:nowrap}.pfila.click{cursor:pointer}.pfila.click:hover{background:var(--lt)}
-.pfila .neg{color:#C0392B}.pfila .pos{color:#1E7B34}.pfila .am{color:#8A5A00}
+.pfila .neg{color:#2B3A3A}.pfila .pos{color:#0F6E56}.pfila .am,.pcard .am{color:#9A6A00}
+.vbox{grid-column:1/-1;border:1.5px solid var(--c2)}.vbg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}.vbc h3{font-size:14px;color:var(--c1);margin:2px 0 4px}
+.pfila.vb{display:grid;grid-template-columns:1fr auto;column-gap:8px}.pfila.vb i{grid-column:1/-1;font-style:normal;font-size:12px;color:var(--c1)}
+@media (max-width:1100px){.vbg{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:820px){.vbg{grid-template-columns:1fr}}
 .pgrid4{grid-template-columns:repeat(4,minmax(0,1fr))}.pav{columns:2;column-gap:24px}.pav .pfila{break-inside:avoid}.modal .card:has(.pinf){max-width:min(1100px,96vw);width:96vw}
 @media (max-width:1100px){.pgrid4{grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width:820px){.pgrid4{grid-template-columns:1fr}.pav{columns:1}}
-.pcard td.neg{color:#C0392B}.pcard td.pos{color:#1E7B34}.pcard tr.click{cursor:pointer}.pcard tr.click:hover td{background:#EEF7F6}
+.pcard td.neg{color:#2B3A3A}.pcard td.pos{color:#0F6E56}.pcard tr.click{cursor:pointer}.pcard tr.click:hover td{background:#EEF7F6}
 .pk.click,.pfila.click{cursor:pointer}
 @media (max-width:1100px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:820px){.pkpis{grid-template-columns:repeat(2,minmax(0,1fr))}.pgrid{grid-template-columns:1fr}.pk .v{font-size:17px}}
@@ -1377,7 +1380,7 @@ function pPanel(){
   const tCobV=sumA(venc,x=>x.tot);
   cards.push(caja('cob','Cobros <small class="muted">quién me debe</small>', `
     ${fila('<b>Pendiente de cobro</b>', eur(tCob)+' €','','pos')}
-    ${venc.length?fila('<span style="color:#C00000">Vencido</span>', eur(tCobV)+' €','','neg'):''}
+    ${venc.length?fila('<span class="am">Vencido</span>', eur(tCobV)+' €','','am'):''}
     ${top(P.cob,x=>x.o.cliente,x=>x.tot).map(([c,v])=>fila(esc(c), eur(v)+' €')).join('')}`, "infPanel('cob')"));
   /* Pagos: a quién debo */
   const recib=X.pagos.filter(p=>p.tipo!=='factura del proveedor por llegar'), llegar=X.pagos.filter(p=>p.tipo==='factura del proveedor por llegar');
@@ -1410,22 +1413,53 @@ function pPanel(){
     ${fila(`Facturado ${P.y}`, eur(P.factAnio)+' €')}
     ${fila(`Margen obras ${P.y}`, P.cosAnio?Math.round((P.presAnio-P.cosAnio)/P.cosAnio*100)+' %':'—')}
     <div class="muted">Margen sobre coste.</div>`, "infPanel('rent')"));
-  { const av=[]; const nPend=(D().pendientes||[]).length, nAv=P.vivas.filter(tieneAviso).length;
-    /* lo vencido y lo terminado sin facturar ya salen en Cobros y en Obras: aquí no se repiten */
-    /* 28/12/2026: lo que antes solo salía dentro del control de obra */
-    const listas=P.termSF.filter(o=>o.finFact==='si'); if (listas.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Se pueden facturar</span>`, String(listas.length), "panelAvisos('fact')", 'neg'));
-    const fPend=vincObligatoria()?(D().obras||[]).filter(o=>o.finPend):[]; if (fPend.length) av.push(fila(`<span style="color:#C00000;font-weight:bold">Obras terminadas: falta asociar facturas</span>`, String(fPend.length), "panelAvisos('fin')", 'neg'));
-    certAvisos(fila).forEach(x=>av.push(x));
-    const nVinc=panelSinVinc(); if (nVinc) av.push(fila(`<span style="color:#C00000;font-weight:bold">Pedidos aprobados sin vincular sus presupuestos</span>`, String(nVinc), "sinVincular()", 'neg'));
-    const nCos=vista.emp==='AS'?(D().obras||[]).filter(o=>alertasCostes(o).length).length:0; if (nCos) av.push(fila(`<span style="color:#C00000;font-weight:bold">Costes de obra pendientes de tu OK</span>`, String(nCos), "panelAvisos('cos')", 'neg'));
+  { const nAv=P.vivas.filter(tieneAviso).length, av=[];   /* 01/01/2027: lo contable y los documentos van en «Pendiente de tu visto bueno» */
     if (nAv) av.push(fila('Celdas con aviso en el control de obra', String(nAv), "panelIr('avisos')"));
-    if (nPend) av.push(fila('Asientos pendientes de contabilizar', String(nPend), "ir('pendientes')"));
     cards.push(`<section class="card pcard"><h2>Avisos</h2><div>${av.join('')||'<div class="muted">Sin avisos.</div>'}</div></section>`); }
+  cards.push(panelVB(P));
   return `<main>${barraEmpresas()}
     <div class="barra"><h1>Panel de control</h1><span class="muted">${esc(E.razon)} · ${fecha(P.hoyS)}</span></div>
     <div class="pgrid pgrid4">${cards.join('')}</div>
     <div class="muted" style="margin-top:8px">Solo lo vivo: no salen los presupuestos aparcados ni lo ligado a ellos. Pulsa cualquier recuadro para ver su informe.</div></main>`;
 }
+/* 01/01/2027 (Vicente): «Pendiente de tu visto bueno», abajo del Panel. Todo lo ligado a la contabilidad y a los documentos;
+   cada línea sale solo si tiene algo y, al pulsarla, lleva a la pantalla donde se hace (todo enlazado). */
+function vbAsientos(){ const G={ventas:[],compras:[],banco:[],tickets:[],otros:[]};
+  pends().forEach(x=>{ const c=(x.lineas||[]).map(l=>String(l[0])), has=p=>c.some(z=>z.startsWith(p));
+    const k=has('572')?'banco':(has('430')||has('705'))?'ventas':(has('551')||has('555'))?'tickets':(has('400')||has('410'))?'compras':'otros'; G[k].push(x); });
+  return G; }
+function vbDatos(P){ const R={asi:[],val:[],sub:[],visa:[]}, T=(L,x)=>L.push(x);
+  const imp=L=>r2e(sumA(L,x=>sumA((x.lineas||[]).filter(l=>l[1]>0),l=>l[1])));
+  if (CO()){ const G=vbAsientos(), go="ir('pendientes')";
+    [['ventas','Ventas por contabilizar'],['compras','Compras por contabilizar'],['banco','Cobros y pagos del banco'],['tickets','Tickets y Visa por contabilizar'],['otros','Otros asientos por contabilizar']]
+      .forEach(([k,t])=>{ if (G[k].length) T(R.asi,{t, n:`${G[k].length} · ${eur(imp(G[k]))} €`, d:'Pendientes de contabilizar', on:go}); }); }
+  const ob=P.vivoObras||[];
+  let rev=[]; try { rev=ob.filter(o=>!o.docOK && docsCompletos(o)); } catch(e){}
+  if (rev.length) T(R.val,{t:'Obras con sus documentos listos para dar por revisado', n:String(rev.length), d:'Documentación de la obra', on:rev.length===1?`verDocsDe('${rev[0].id}')`:"vbLista('rev')"});
+  try { const {F,asig}=vinculosAuto(), V=vincD(); const nA=F.filter(x=>!V[x.id]&&asig[x.id]&&asig[x.id].conf==='alta').length, nP=F.filter(x=>!V[x.id]&&asig[x.id]&&asig[x.id].conf!=='alta').length;
+    if (nA+nP) T(R.val,{t:'Facturas de proveedor propuestas para su obra', n:String(nA+nP), d:'Vincular facturas a obra', on:`PX.ct='v';PX.vf='${nA?'alta':'pend'}';ir('px_costes')`}); } catch(e){}
+  const fPend=vincObligatoria()?(D().obras||[]).filter(o=>o.finPend):[]; if (fPend.length) T(R.val,{t:'Obras terminadas: falta asociar facturas', n:String(fPend.length), d:'Cierre de la obra', on:"panelAvisos('fin')"});
+  const nVinc=panelSinVinc(); if (nVinc) T(R.val,{t:'Pedidos aprobados sin vincular sus presupuestos', n:String(nVinc), d:'Vincular presupuestos', on:'sinVincular()'});
+  const nCos=vista.emp==='AS'?(D().obras||[]).filter(o=>alertasCostes(o).length).length:0; if (nCos) T(R.val,{t:'Costes de obra por dar el OK', n:String(nCos), d:'Costes de la obra', on:"panelAvisos('cos')"});
+  const listas=(P.termSF||[]).filter(o=>o.finFact==='si'); if (listas.length) T(R.val,{t:'Obras que se pueden facturar (revisar el borrador)', n:String(listas.length), d:'Obra a facturar', on:"panelAvisos('fact')"});
+  if (window.docsNube && BJ.lista==null && !BJ.cargando) setTimeout(bjCargar,0);   /* la Bandeja se lee una vez para el Panel */
+  const bj=(BJ.lista||[]).filter(r=>r.empresa===vista.emp && r.estado==='pendiente').length; if (bj) T(R.sub,{t:'Bandeja sin recoger', n:String(bj), d:'Bandeja', on:"ir('bandeja')"});
+  if (!P.sinTeso && HOY.getDate()>=10){ const m=new Date(HOY.getFullYear(),HOY.getMonth()-1,1), ini=isoD(m); if (!P.ultBanco || P.ultBanco<ini)
+    T(R.sub,{t:`Extracto del banco y las Visas de ${['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][m.getMonth()]}`, n:'<span class="am">falta</span>', d:'Bancos', on:"ir('px_n43')"}); }
+  try { frasRealiaSinCert().forEach(x=>T(R.sub,{t:`Certificados de ${x.falta.join(' y ')} · Fra ${esc(x.num)} de Realia`, n:'<span class="am">faltan</span>', d:'Bandeja', on:"ir('bandeja')"})); } catch(e){}
+  if (CO()){ const C={}; for (const a of CO().asientos) for (const [c,v] of a[4]) if (String(c).startsWith('555')) C[c]=r2e((C[c]||0)+v);
+    Object.entries(C).filter(([c,v])=>Math.abs(v)>0.004).forEach(([c,v])=>T(R.visa,{t:`Cargos sin justificar en ${esc(nomCta(c)||c)}`, n:eur(v)+' €', d:'Mayor de la cuenta', on:`vista.grupo='conta';ir('contable');irCuenta('${c}')`})); }
+  return R; }
+function panelVB(P){ const R=vbDatos(P), n=R.asi.length+R.val.length+R.sub.length+R.visa.length;
+  const L=x=>`<div class="pfila click vb" onclick="${x.on}"><span>${x.t}</span><b>${x.n}</b><i>${x.d} ›</i></div>`;
+  const col=(t,A)=>A.length?`<div class="vbc"><h3>${t}</h3>${A.map(L).join('')}</div>`:'';
+  return `<section class="card pcard vbox"><h2>Pendiente de tu visto bueno <small class="muted">${n?`${n} cosa${n===1?'':'s'} · pulsa cada línea y vas directo a hacerlo`:''}</small></h2>
+    ${n?`<div class="vbg">${col('Asientos',R.asi)}${col('Documentos por validar',R.val)}${col('Documentos por subir',R.sub)}${col('Visa',R.visa)}</div>`:'<div class="muted">Todo al día.</div>'}</section>`; }
+function vbLista(k){ cerrar(); const P=datosPanel(); let L=[];
+  if (k==='rev') try { L=(P.vivoObras||[]).filter(o=>!o.docOK && docsCompletos(o)); } catch(e){}
+  modal(`<h2 style="margin-top:0">Obras con sus documentos listos para dar por revisado (${L.length})</h2>
+    ${L.map(o=>`<div class="pfila click" onclick="cerrar();verDocsDe('${o.id}')"><span>${esc(o.cliente||'')} · ${esc(o.descripcion||'')}</span><b>Revisar ›</b></div>`).join('')||'<p class="muted">Nada.</p>'}
+    <div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 /* 01/01/2027: informes del Panel (se abren al pulsar cada recuadro), con varias formas de verlos */
 function infPanel(k, modo){ cerrar(); const P=datosPanel(), T=previsionMeses(P), X=P.prev;
   const nomO=o=>o?`${esc(o.cliente||'')} · ${esc(o.descripcion||'')}`:'';
@@ -1466,7 +1500,7 @@ function infPanel(k, modo){ cerrar(); const P=datosPanel(), T=previsionMeses(P),
     const est=o=>!esF(o.final)?'En marcha':P.porFact(o)>0.004?'Terminada sin facturar':'Terminada y facturada, sin cobrar';
     h=`<div class="pchips">${btn('est','Por estado')}${btn('cli','Por cliente')}</div>`;
     const L=P.vivoObras.slice().sort((a,b)=>est(a).localeCompare(est(b)));
-    h+=tabla(['Obra',modo==='cli'?'Cliente':'Estado','Inicio','Final','Aprobado'],(modo==='cli'?L.slice().sort((a,b)=>String(a.cliente).localeCompare(String(b.cliente))):L).map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${nomO(o)}</td><td class="n">${modo==='cli'?esc(o.cliente||''):est(o)}</td><td class="n">${esF(o.inicio)?fecha(o.inicio):'<span style="color:#C00000">sin inicio</span>'}</td><td class="n">${esF(o.final)?fecha(o.final):'—'}</td><td class="n">${eur(o.presup||0)}</td></tr>`)); }
+    h+=tabla(['Obra',modo==='cli'?'Cliente':'Estado','Inicio','Final','Aprobado'],(modo==='cli'?L.slice().sort((a,b)=>String(a.cliente).localeCompare(String(b.cliente))):L).map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${nomO(o)}</td><td class="n">${modo==='cli'?esc(o.cliente||''):est(o)}</td><td class="n">${esF(o.inicio)?fecha(o.inicio):'<span class="am">sin inicio</span>'}</td><td class="n">${esF(o.final)?fecha(o.final):'—'}</td><td class="n">${eur(o.presup||0)}</td></tr>`)); }
   if (k==='fact'){ tit='Pendiente de facturar (sin IVA)'; const L=P.vivoObras.filter(o=>P.porFact(o)>0.004).sort((a,b)=>P.porFact(b)-P.porFact(a));
     h=tabla(['Obra','Estado','Aprobado','Ya facturado','Pendiente de facturar'],L.map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${nomO(o)}</td><td class="n">${esF(o.final)?'Terminada':'En marcha'}</td><td class="n">${eur(o.presup||0)}</td><td class="n">${eur(factReal(o))}</td><td class="n"><b>${eur(P.porFact(o))}</b></td></tr>`)); }
   if (k==='pres'){ tit='Presupuestos enviados sin respuesta'; h=tabla(['Fecha','Presupuesto','Importe'],P.enviados.slice().sort((a,b)=>String(b.presu).localeCompare(String(a.presu))).map(o=>`<tr class="click" onclick="cerrar();editarObra('${o.id}')"><td>${fecha(o.presu)}</td><td>${o.nPresup?esc(o.nPresup)+' · ':''}${nomO(o)}</td><td class="n">${o.presup?eur(o.presup):'—'}</td></tr>`)); }
