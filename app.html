@@ -2915,7 +2915,8 @@ function pN43(){
 function reglaDesde(i){ const m=N43.movs[i]; const pal=(m.txt.join(' ')||'').toUpperCase().split(/[^A-ZÑ0-9]+/).filter(w=>w.length>=4&&!/^(TRANSF|TRANSFERENCIA|RECIBO|PAGO|COBRO|FAVOR|ORDEN)$/.test(w));
   reglas().push({txt:pal.slice(0,2).join(' ')||'', comun:pal.length?'':m.comun, cta:m.cp, banco:N43.banco}); guardar();
   N43.movs.forEach(x=>{ if(!x.hecho&&!x.cp){ Object.assign(x, proponer(x)); } }); vista.toast='Regla guardada: «'+(pal.slice(0,2).join(' ')||CONCEPTO_AEB[m.comun])+'» → '+m.cp+'. Puedes cambiarla en Reglas del banco.'; pintar(); }
-function grabarN43(){ const H=n43Hechos(), L=N43.movs.filter(m=>m.ok&&m.cp&&nomCta(m.cp)&&!m.hecho); const hechos=[];
+function grabarN43(){ const H=n43Hechos(), L0=N43.movs.filter(m=>m.ok&&m.cp&&nomCta(m.cp)&&!m.hecho), L=L0.filter(m=>String(m.f).slice(0,10)>=INICIO_MZ), n26=L0.length-L.length; const hechos=[];
+  if (n26) alert(`${n26} movimiento${n26===1?'':'s'} con fecha de 2026 no se ${n26===1?'envía':'envían'} a pendientes: 2026 lo contabiliza Datisa.`);
   L.forEach(m=>{ pends().push({id:'n43-'+m.k, fecha:m.f, concepto:m.concepto, tipo:'Banco', origen:'Banco · '+nomCta(N43.banco)+(m.por?' · '+m.por:''), lineas:[[N43.banco, m.imp],[m.cp, -m.imp]]}); hechos.push(1); H[m.k]=1; m.hecho=true;
     if (m.fra && m.imp>0) ((PRUEBAS[vista.emp]&&S.datos[PRUEBAS[vista.emp]])?S.datos[PRUEBAS[vista.emp]]:D()).obras.forEach(o=>{   /* en las empresas de pruebas, el cobro se marca en el control de obra de la empresa real */ (o.facturas||[]).forEach(f=>{ if (String(f.num)===String(m.fra) && !f.cobro) f.cobro=m.f; }); if (!o.facturas && String(o.fra)===String(m.fra)) o.fechaCobro=m.f; }); });
   _pend=null; guardar(); vista.toast=`${hechos.length} movimientos enviados a «Pendientes de contabilizar». Las facturas cobradas quedan marcadas en el control de obra.`; pintar(); }
@@ -3144,7 +3145,7 @@ function verAsiento(n){ const a=CO().asientos.find(x=>String(x[0])===String(n));
     <div class="tabla"><table><thead><tr><th>Cuenta</th><th>Nombre</th><th class="n">Debe</th><th class="n">Haber</th></tr></thead><tbody>${a[4].map(l=>`<tr class="click" onclick="irCuenta('${l[0]}')"><td style="color:#0B6E70;text-decoration:underline">${l[0]}</td><td>${esc(nomCta(l[0]))}</td><td class="n">${l[1]>0?eur(l[1]):''}</td><td class="n">${l[1]<0?eur(-l[1]):''}</td></tr>`).join('')}</tbody>
     <tfoot><tr style="background:var(--lt);font-weight:700"><td colspan="2">Totales</td><td class="n">${eur(d)}</td><td class="n">${eur(h)}</td></tr></tfoot></table></div>
     <div class="barra" style="justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap">${ed?`<button class="btn" onclick="cerrar();editorAsiento('${a[0]}')">✎ Cambiar</button>`:''}<button class="btn" onclick="cerrar();editorAsiento('${a[0]}',true)">⧉ Duplicar</button><button class="btn p" onclick="cerrar()">Cerrar</button></div>
-    ${ed?'':'<div class="muted" style="margin-top:6px">Asiento de Datisa: se consulta, no se cambia (durante el paralelo manda Datisa).</div>'}`); }
+    ${ed?'':'<div class="muted" style="margin-top:6px">Asiento de Datisa: se consulta, no se cambia (2026 es de Datisa).</div>'}`); }
 /* 17/12/2026: punteo de movimientos (como en Datisa) y búsqueda por importe */
 function punteos(c){ const P=D().punteo=D().punteo||{}; return P[c]=P[c]||{}; }
 function clavePunteo(x,i){ return String(x[0])+'#'+i; }
@@ -3738,7 +3739,11 @@ function diasPagoCli(o){ const c=cliDeObra(o); const d=parseInt(c&&c.diasPago,10
   const L=[]; (D().obras||[]).forEach(x=>{ if (x.cliente!==o.cliente) return; (x.facturas||[]).forEach(f=>{ if (esF(f.fecha)&&esF(f.vto)){ const k=Math.round((new Date(f.vto)-new Date(f.fecha))/864e5); if (k>0&&k<200) L.push(k); } }); });
   if (!L.length) return null; L.sort((a,b)=>a-b); return L[Math.floor(L.length/2)]; }
 function sumarDias(f,d){ const x=new Date(String(f).slice(0,10)+'T12:00:00'); x.setDate(x.getDate()+d); return isoD(x); }
+/* 01/01/2027 (Vicente): 2026 es de Datisa, cierre incluido; desde el 1/1/2027 manda Multiempresa y Datisa va en paralelo solo para comparar.
+   El programa no prepara asientos con fecha anterior a este día. */
+const INICIO_MZ='2027-01-01';
 function asientoVentaPend(o,f){ const c=cliDeObra(o); const cta=c&&c.cuenta; const id='auto-venta-'+f.num; if (!cta||!f.importe||pends().some(x=>x.id===id)) return false;
+  if (String(f.fecha||isoD(new Date())).slice(0,10)<INICIO_MZ) return false;   /* factura de 2026: la contabiliza Datisa */
   const anioF=String(f.fecha||isoD(new Date())).slice(0,4);   /* 01/01/2027: los números de factura se repiten cada año */
   if (CO()&&CO().asientos.some(a=>String(a[1]).slice(0,4)===anioF&&/Fra\s*0*/.test(a[2])&&String(a[2]).replace(/\D+/g,' ').trim().split(' ').includes(String(f.num).replace(/^26/,''))&&a[4].some(l=>l[0]===cta))) return false;   /* ya contabilizada */
   const prev=ultVentaCli(cta), c705=(prev&&prev[4].find(l=>l[0].startsWith('705'))||['7050000000'])[0], c477=(prev&&prev[4].find(l=>l[0].startsWith('477'))||['4770000016'])[0];
