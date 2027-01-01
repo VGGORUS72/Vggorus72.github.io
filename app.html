@@ -1377,7 +1377,7 @@ function pPanel(){
   const tCobV=sumA(venc,x=>x.tot);
   cards.push(caja('cob','Cobros <small class="muted">quién me debe</small>', `
     ${fila('<b>Pendiente de cobro</b>', eur(tCob)+' €','','pos')}
-    ${venc.length?fila('<span style="color:#C00000">de ello, vencido</span>', eur(tCobV)+' €','','neg'):''}
+    ${venc.length?fila('<span style="color:#C00000">Vencido</span>', eur(tCobV)+' €','','neg'):''}
     ${top(P.cob,x=>x.o.cliente,x=>x.tot).map(([c,v])=>fila(esc(c), eur(v)+' €')).join('')}`, "infPanel('cob')"));
   /* Pagos: a quién debo */
   const recib=X.pagos.filter(p=>p.tipo!=='factura del proveedor por llegar'), llegar=X.pagos.filter(p=>p.tipo==='factura del proveedor por llegar');
