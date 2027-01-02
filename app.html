@@ -1495,15 +1495,18 @@ function cuadre(P){ const R=[]; if (!CO()) return R; const C=CO(), r=x=>Math.rou
         const i=inicioObra(o); if (i && x.f < masDias(i,-30)) R.push({g:'vin', t:`${esc(x.nom)} · ${esc(x.con)} del ${fechaCorta(x.f)} unida a «${esc(o.cliente||'')} · ${esc(o.descripcion||'')}», que empezó el ${fechaCorta(i)}`, n:eur(x.base)+' €', on:`verCostes('${o.id}')`}); }); }); } catch(e){}
   /* 6 · 01/01/2027 (Vicente: «¿por qué no estaban esos PDF?»): factura de proveedor en la contabilidad SIN su PDF en el
      almacén. Fallo que lo causó: las 11 facturas de Manu del 14/12 cayeron entre la carga del disco y el buzón del correo. */
-  if (DP.docs){ try { const sin=factProv().filter(x=>x.f>='2026-10-01' && !/^6(2[1-9]|3|4)/.test(x.cta||'') && !pdfDeFactura(x));
-    if (sin.length) R.push({g:'pdf', t:`Facturas de proveedor contabilizadas sin su PDF en Documentos (desde octubre): ${sin.slice(0,6).map(x=>esc(x.nom.split(/[ ,]/)[0])+' '+esc(String(x.con).replace(/^Su Fra\s*/i,''))).join(', ')}${sin.length>6?'…':''}`, n:String(sin.length), on:"ir('documentos')"}); } catch(e){} }
+  /* 02/01/2027 (orden de Vicente): las facturas de 2026 son de Datisa, contabilizadas, impresas y selladas: no se reclaman nunca. */
+  if (DP.docs){ try { const sin=factProv().filter(x=>x.f>=INICIO_MZ && !/^6(2[1-9]|3|4)/.test(x.cta||'') && !pdfDeFactura(x));
+    if (sin.length) R.push({g:'pdf', t:`Facturas de proveedor de 2027 contabilizadas sin su PDF en Documentos:${sin.slice(0,6).map(x=>esc(x.nom.split(/[ ,]/)[0])+' '+esc(String(x.con).replace(/^Su Fra\s*/i,''))).join(', ')}${sin.length>6?'…':''}`, n:String(sin.length), on:"ir('documentos')"}); } catch(e){} }
   /* 5 · documentos de 2026 en adelante colgados de una obra que no existe (nombre que no es de ninguna obra) */
-  if (DP.docs){ const E=new Set(); [...(D().obras||[]),...histTodas()].forEach(o=>etiqsObra(o).forEach(k=>E.add(k)));
-    const malos=DP.docs.filter(d=>d.obra && (+d.anio||0)>=2026 && String(d.obra).split('‖').some(x=>/^\s*20(2[6-9])/.test(x) && !E.has(nkO(x))));
+  if (DP.docs){ const malos=docsSinObraValida();
     if (malos.length) R.push({g:'doc', t:'Documentos colgados de una obra que no existe (nombre antiguo o mal escrito)', n:String(malos.length), on:"cuadreDocs()"}); }
   return R; }
-function cuadreDocs(){ const E=new Set(); [...(D().obras||[]),...histTodas()].forEach(o=>etiqsObra(o).forEach(k=>E.add(k)));
-  const L=(DP.docs||[]).filter(d=>d.obra && (+d.anio||0)>=2026 && String(d.obra).split('‖').some(x=>/^\s*20(2[6-9])/.test(x) && !E.has(nkO(x))));
+/* 02/01/2027: un documento está mal colgado si su obra (por número fijo) ya no existe o, si aún no tiene número, si su nombre no es de ninguna obra */
+function docsSinObraValida(){ const E=new Set(), I=new Set(); [...(D().obras||[]),...histTodas()].forEach(o=>{ I.add(o.id); etiqsObra(o).forEach(k=>E.add(k)); });
+  return (DP.docs||[]).filter(d=> Array.isArray(d.obra_ids)&&d.obra_ids.length ? d.obra_ids.some(i=>!I.has(i))
+    : (d.obra && (+d.anio||0)>=2026 && String(d.obra).split('‖').some(x=>/^\s*20(2[6-9])/.test(x) && !E.has(nkO(x))))); }
+function cuadreDocs(){ const L=docsSinObraValida();
   modal(`<h2 style="margin-top:0">Documentos colgados de una obra que no existe (${L.length})</h2><div class="muted">Pulsa «📎 Obra» para ponerlos en la suya.</div>
     ${L.map(d=>`<div class="pfila"><span>${esc(d.proveedor||'')} · ${esc(d.titulo||'')}<div class="muted" style="font-size:9pt">ahora en: ${esc(d.obra)}</div></span><button class="btn" onclick="obraParaDoc(${d.id})">📎 Obra</button></div>`).join('')}
     <div class="barra" style="justify-content:flex-end;margin-top:10px"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
@@ -1852,7 +1855,17 @@ function etiqDoc(o){ const n=String(o.nPresup||'').trim(); return n && obrasMism
 /* 01/01/2027 (orden del usuario): los documentos siguen a su obra aunque se le cambie el nombre.
    Cada obra guarda sus nombres anteriores (etiqAnt) y los documentos se buscan también por ellos. */
 function etiqsObra(o){ return new Set([etiqDoc(o), obraEtiq(o), ...(o.etiqAnt||[])].map(nkO)); }
-function docsObra(o){ const E=etiqsObra(o); return (DP.docs||[]).filter(d=>d.obra && String(d.obra).split('‖').some(x=>E.has(nkO(x)))); }
+/* 02/01/2027 (decisión del usuario): cada documento va unido a su obra por el número fijo de la obra (obra_ids),
+   no por el texto del nombre. Los que aún no lo tienen se siguen buscando por el nombre. */
+function docsObra(o){ const E=etiqsObra(o); return (DP.docs||[]).filter(d=> Array.isArray(d.obra_ids)&&d.obra_ids.length ? d.obra_ids.includes(o.id)
+  : (d.obra && String(d.obra).split('‖').some(x=>E.has(nkO(x))))); }
+/* 02/01/2027 (decisión del usuario): la carpeta de cada obra se llama fecha de aprobación + nº de nuestro presupuesto + nombre.
+   Sin aprobar todavía: la fecha del presupuesto (o la de entrada si aún no hay presupuesto). */
+const fechaCarpeta = o => [o.acepta,o.presu,o.visita,o.entr].find(esF) || '';
+function carpetaObra(o){ return [fechaCarpeta(o).slice(0,10), String(o.nPresup||'').trim(), o.cliente, o.direccion, o.descripcion].map(x=>String(x||'').trim()).filter(Boolean).join(' · '); }
+/* cada documento se ve con quién lo manda delante: «MANU · Factura Acronem 158-26» (el nombre original no se toca) */
+/* en nuestros documentos (presupuestos y facturas al cliente) va el cliente de la obra: algunos se cargaron con la dirección como «proveedor» */
+const quienDoc = (d,o) => String((o && esNuestro(d) && o.cliente) || d.proveedor || '').trim().toUpperCase();
 /* al renombrar una obra, sus documentos pasan al nombre nuevo en el almacén */
 async function renombrarDocsObra(ob, viejas){ if (!window.docsNube || !DP.docs) return;
   const V=new Set(viejas.map(nkO)), nuevo=etiqDoc(ob); let n=0, fallos=0;
@@ -1888,7 +1901,7 @@ function provsObra(o){ const R={}, add=(nom,k)=>{ k=k||provClave(nom); return R[
     r.okFra=r.nf||((fra.length>0||r.fras.length>0)&&r.falta<0.02); r.pres=pres; r.fra=fra; return r; }); }
 function docsCompletos(o){ const P=provsObra(o); return P.length>0 && P.every(r=>r.okPres&&r.okFra); }
 const botonVer = d => `<button class="btn" style="min-height:26px;padding:0 8px" onclick="dpAbrir(${esc(JSON.stringify(d.archivo))})">Ver</button>`;
-const lineaDoc = (d,id) => `<div style="margin:2px 0">${botonVer(d)} <span>${esc(d.origen.split('/').pop())}</span> <span class="muted">· ${d.anio||''}</span>${id?` <a href="#" class="muted" style="font-size:9pt" onclick="quitarDocObra('${id}',${d.id});return false">quitar de la obra</a>`:''}</div>`;
+const lineaDoc = (d,id) => `<div style="margin:2px 0">${botonVer(d)} <span><b>${esc(quienDoc(d,id?obraPorId(id):null))}</b> ·${esc(d.origen.split('/').pop())}</span> <span class="muted">· ${d.anio||''}</span>${id?` <a href="#" class="muted" style="font-size:9pt" onclick="quitarDocObra('${id}',${d.id});return false">quitar de la obra</a>`:''}</div>`;
 function bloqueDocsObra(o){
   if (!window.docsNube) return `<h3>Documentación de la obra</h3><div class="muted">Los documentos solo se ven en la web propia, con tu sesión.</div>`;
   if (DP.docs==null){ if (!DP.cargando) dpCargar().then(()=>{ if (document.getElementById('docsObraBox')){ cerrar(); verDocsDe(o.id); } }); return `<h3>Documentación de la obra</h3><div id="docsObraBox" class="muted">Cargando documentos…</div>`; }
@@ -1899,10 +1912,13 @@ function bloqueDocsObra(o){
     <td>${marca(r.okFra,r.nf)}${r.fras.map(x=>`<div class="muted" style="font-size:9pt">Contabilidad: ${esc(x.con||'')} ${fechaCorta(x.f)} · ${eur(x.base)} €</div>`).join('')}${r.falta>=0.02?`<div style="color:#C00000;font-size:9pt">Faltan ${eur(r.falta)} € por facturar de lo previsto</div>`:''}${r.fra.map(d=>lineaDoc(d,id)).join('')}</td>
     <td><button class="btn" style="min-height:26px;padding:0 8px" onclick="elegirDocObra('${id}',${esc(JSON.stringify(r.k))},${esc(JSON.stringify(r.nom))})">+ Asociar</button></td></tr>`).join('');
   return `<h3>Documentación de la obra</h3>
+    <div style="margin:-4px 0 8px;font-weight:bold">📁 ${esc(carpetaObra(o))}</div>
+    <div style="font-weight:bold;margin:6px 0 4px">📁 Cliente</div>
     <div class="cpk" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
       <div><span>3 · Presupuesto al cliente</span>${pc.app.map(p=>`<div><a href="#" onclick="cerrar();PZ.id='${p.id}';ir('presEdit');return false">Nº ${p.n} V${p.v}</a> <span class="muted">${esc(EST_P[p.estado]?EST_P[p.estado][0]:p.estado)}</span></div>`).join('')}${pc.ant.map(z=>`<div><a href="#" onclick="cerrar();verPres(${z.i});return false">Nº ${z.x.n} V${z.x.v}</a> <span class="muted">${z.x.f?fechaCorta(z.x.f):''}</span></div>`).join('')}${N.filter(d=>d.tipo!=='factura').map(d=>lineaDoc(d,id)).join('')}${!pc.app.length&&!pc.ant.length&&!N.some(d=>d.tipo!=='factura')?'<b style="color:#C00000">sin presupuesto</b>':''}</div>
       <div><span>4 · Factura al cliente</span>${fc.map(f=>`<div>Fra <b>${esc(f.num)}</b> ${f.fecha?fechaCorta(f.fecha):''} · ${eur(f.importe)} € <a href="#" class="muted" onclick="cerrar();ir('emitidas');return false">ver en Facturas emitidas</a></div>`).join('')}${N.filter(d=>d.tipo==='factura').map(d=>lineaDoc(d,id)).join('')}${!fc.length&&!N.some(d=>d.tipo==='factura')?`<span class="muted">${esF(o.final)?'<b style="color:#C00000">sin facturar</b>':'aún no (la obra no está terminada)'}</span>`:''}</div></div>
-    <div class="tabla" style="margin-top:8px"><table><thead><tr><th>Proveedor</th><th>1 · Su presupuesto</th><th>2 · Su factura</th><th></th></tr></thead><tbody>
+    <div style="font-weight:bold;margin:10px 0 4px">📁 Proveedores</div>
+    <div class="tabla" style="margin-top:4px"><table><thead><tr><th>Proveedor</th><th>1 · Su presupuesto</th><th>2 · Su factura</th><th></th></tr></thead><tbody>
       ${filas||'<tr><td colspan="4" class="muted">Esta obra aún no tiene proveedores ni documentos asociados. Pulsa “+ Asociar documento” para buscarlos.</td></tr>'}</tbody></table></div>
     <div class="barra" style="margin-top:6px;gap:8px;flex-wrap:wrap"><button class="btn" onclick="elegirDocObra('${id}','','')">+ Asociar documento de otro proveedor o cliente</button>
       ${ok?`<span style="background:#C6EFCE;color:#1E7B34;padding:4px 10px;border-radius:6px"><b>✓ Revisado y cerrado</b> el ${fecha(ok)}: la celda de Coste sale en verde.</span> <button class="btn" onclick="docOK('${id}',false)">Reabrir</button>`
@@ -1914,7 +1930,7 @@ function marcaOK(o,v){ const propia=(D().obras||[]).includes(o)||(D().historico|
 function docOK(id,si){ marcaOK(obraPorId(id), si?isoD(new Date()):null); guardar(); cerrar(); pintar(); verDocsDe(id); }
 function verDocsDe(id){ if (window._vinc===id||window._vincId===id) return modalVinculo(id); if (window._finId===id) return modalFinObra(id); if ((D().obras||[]).some(x=>x.id===id) && vista.emp==='AS') return verCostes(id); verDocsObra(id); }
 function verDocsObra(id){ const o=obraPorId(id); if (!o) return;
-  modal(`<h2 style="margin-top:0">Documentación · ${esc(o.anio||'')} ${esc(o.cliente||'')} · ${esc(o.direccion||'')} · ${esc(o.descripcion||'')}</h2>
+  modal(`<h2 style="margin-top:0">📁 ${esc(carpetaObra(o))}</h2>
     <div class="cpk">${[['Importe cliente',eur(o.presup)],['Coste',eur(o.coste)],['Facturado',eur(facturado(o))]].map(k=>`<div><span>${k[0]}</span><b>${k[1]} €</b></div>`).join('')}</div>
     ${bloqueDocsObra(o)}<div class="barra" style="margin-top:10px;justify-content:flex-end"><button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
 /* ===== 16/12/2026 (requisito 1 del 15/12): al APROBAR un pedido, pantalla obligatoria para vincular nuestro presupuesto
@@ -2023,7 +2039,7 @@ function elegirDocObra(id,k,nom,q0){ const o=obraPorId(id); const y=+(o.anio||an
     <div class="barra" style="margin-top:8px;justify-content:flex-end"><button class="btn" onclick="cerrar();verDocsDe('${id}')">Volver</button></div>`);
   window._edoP=pinta; pinta(); }
 async function ponDocObra(id,docId,quitar){ const o=obraPorId(id); const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return;
-  const v=quitar?null:etiqDoc(o); try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
+  const v=quitar?null:etiqDoc(o), ids=quitar?null:[o.id]; try { await window.docsNube.obra(docId,v,ids); d.obra=v; d.obra_ids=ids; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
   if (okDoc(o) && !docsCompletos(o)){ marcaOK(o,null); guardar(); } cerrar(); pintar(); verDocsDe(id); }
 /* 18/12/2026: la otra forma de asociar: desde el documento (presupuesto o factura de proveedor o cliente) se elige la obra */
 function obraParaDoc(docId,q){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; if (q==null) q=window._opdq!=null&&window._opdId===docId?window._opdq:(d.proveedor||''); window._opdq=q; window._opdId=docId;
@@ -2036,8 +2052,8 @@ function obraParaDoc(docId,q){ const d=(DP.docs||[]).find(x=>x.id===docId); if (
     <div class="muted" style="margin:6px 0">Una obra puede tener varios proveedores: asocia aquí el documento de cada uno. Puedes juntar palabras («realia icon») o poner un importe.</div>
     <div class="tabla" style="max-height:50vh">${!qs.length?'<div class="muted" style="padding:8px">Escribe algo para buscar.</div>':L.length?`<table><thead><tr><th>Presup</th><th>Cliente · obra</th><th class="n">Importe</th><th class="n">Coste</th></tr></thead><tbody>${L.slice(0,80).map(o=>`<tr class="click" onclick="ponObraDoc(${docId},'${o.id}')"><td>${esc(o.nPresup||'s/n')}</td><td style="white-space:normal"><b>${esc(o.cliente||'')}</b> · ${esc(o.direccion||'')} · ${esc(o.descripcion||'')}</td><td class="n">${eur(o.presup)}</td><td class="n">${eur(o.coste)}</td></tr>`).join('')}</tbody></table>`:'<div class="muted" style="padding:8px">Ninguna obra coincide.</div>'}</div>
     <div class="barra" style="justify-content:flex-end;gap:8px;margin-top:10px">${d.obra?`<button class="btn" onclick="ponObraDoc(${docId},null)">Quitar de su obra</button>`:''}<button class="btn" onclick="cerrar()">Cerrar</button></div>`); }
-async function ponObraDoc(docId,obraId){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; const o=obraId?obraPorId(obraId):null; const v=o?etiqDoc(o):null;
-  try { await window.docsNube.obra(docId,v); d.obra=v; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
+async function ponObraDoc(docId,obraId){ const d=(DP.docs||[]).find(x=>x.id===docId); if (!d) return; const o=obraId?obraPorId(obraId):null; const v=o?etiqDoc(o):null, ids=o?[o.id]:null;
+  try { await window.docsNube.obra(docId,v,ids); d.obra=v; d.obra_ids=ids; } catch(e){ return alert('No se pudo guardar: '+(e.message||e)); }
   if (o && okDoc(o) && !docsCompletos(o)){ marcaOK(o,null); guardar(); } cerrar(); vista.toast=o?'Documento asociado a '+(o.cliente||'')+' · '+(o.descripcion||''):'Documento quitado de su obra.'; pintar(); }
 function quitarDocObra(id,docId){ if (confirm('¿Quitar este documento de la obra? El documento no se borra, solo deja de estar asociado.')) ponDocObra(id,docId,true); }
 

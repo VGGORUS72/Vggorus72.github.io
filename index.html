@@ -190,7 +190,9 @@ function instalarNube(){
     async borrar(d){ if (!d.papelera) throw new Error('solo se borra lo que está en la papelera');
       if (d.archivo && !/^https?:/i.test(d.archivo)) { const {error} = await sb.storage.from('proveedores').remove([d.archivo]); if (error) throw error; }
       const {error} = await sb.from('docs_proveedor').delete().eq('id', d.id); if (error) throw error; },
-    async obra(id, obra){ const {error} = await sb.from('docs_proveedor').update({obra}).eq('id', id); if (error) throw error; },
+    /* 02/01/2027: con ids se guarda también la obra por su número fijo (obra_ids); sin ids, solo el nombre (al renombrar) */
+    async obra(id, obra, ids){ const upd = {obra}; if (ids !== undefined) upd.obra_ids = ids;
+      const {error} = await sb.from('docs_proveedor').update(upd).eq('id', id); if (error) throw error; },
     async url(ruta){ const {data, error} = await sb.storage.from('proveedores').createSignedUrl(ruta, 600); if (error) throw error; return data.signedUrl; },
     /* 16/12/2026: leer el texto de cada PDF del almacén (aquí, en tu navegador) y guardarlo en docs_texto para sacar los precios */
     async leidos(){ let out=[], d=0; for(;;){ const {data, error} = await sb.from('docs_texto').select('doc_id').order('doc_id').range(d, d+999);
